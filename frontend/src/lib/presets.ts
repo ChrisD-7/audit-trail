@@ -1,0 +1,44 @@
+export interface StarterPreset {
+  id: string
+  title: string
+  shortLabel: string
+  question: string
+}
+
+export const FALLBACK_PRESETS: ReadonlyArray<StarterPreset> = [
+  {
+    id: 'fastest_escalations',
+    title: 'Fastest 483 → Warning Letter Escalations',
+    shortLabel: 'Fastest Form 483 to Warning Letter escalations with PDF pages',
+    question:
+      'Which FDA-verified establishments escalated fastest from Form 483 to a Warning Letter, and what were their Observation #1 findings and exact PDF pages?',
+  },
+  {
+    id: 'data_integrity',
+    title: 'Data Integrity & Audit Trail Failures',
+    shortLabel: 'Data integrity & deleted audit trail failures across establishments',
+    question:
+      'Find Form 483 observations and Warning Letters involving data integrity, audit trail gaps, or deleted laboratory records, and show which escalated to Warning Letters.',
+  },
+  {
+    id: 'top_cfr_escalated',
+    title: 'Most Cited 21 CFR Sections in Escalated 483s',
+    shortLabel: 'Most cited 21 CFR sections in escalated Form 483s',
+    question:
+      'Which 21 CFR citations appear most frequently in Form 483s that escalated to Warning Letters, with example observations and PDF page numbers?',
+  },
+  {
+    id: 'sterile_aseptic',
+    title: 'Aseptic Processing & Sterility Assurance',
+    shortLabel: 'Aseptic processing & sterility assurance failures',
+    question:
+      'Analyze sterile drug manufacturing and aseptic processing failures (smoke studies, environmental monitoring, endotoxin) across Form 483s and Warning Letters.',
+  },
+  {
+    id: 'repeat_offenders',
+    title: 'Repeat Offender Establishments & Global Trends',
+    shortLabel: 'Repeat offender establishments & global escalation trends',
+    question:
+      'Which establishments have multiple Form 483 inspections or multiple Warning Letters, and which countries have the most escalations?',
+  },
+]

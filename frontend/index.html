@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <meta
+      name="description"
+      content="Opaque: Multi-Hop Regulatory Intelligence, Interactive RelateGraph Explorer, Hybrid Vector Search, and ALCOA+ Evidence."
+    />
+    <title>Opaque</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&display=swap"
+    />
+    <script>
+      try {
+        var savedTheme = localStorage.getItem('fda483-theme');
+        if (savedTheme === 'light' || savedTheme === 'dark') {
+          document.documentElement.setAttribute('data-theme', savedTheme);
+        }
+      } catch (e) {}
+    </script>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2318181b'/%3E%3Crect x='4' y='12' width='8' height='8' rx='2' fill='%231f1f23' stroke='%2338bdf8' stroke-width='1.5'/%3E%3Crect x='20' y='5' width='8' height='8' rx='2' fill='%231f1f23' stroke='%23818cf8' stroke-width='1.5'/%3E%3Crect x='20' y='19' width='8' height='8' rx='2' fill='%231f1f23' stroke='%23f4f4f5' stroke-width='1.5'/%3E%3Cpath d='M12 16 C16 16, 16 9, 20 9 M12 16 C16 16, 16 23, 20 23' fill='none' stroke='%23a1a1aa' stroke-width='1.5'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

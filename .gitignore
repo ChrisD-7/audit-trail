@@ -1,0 +1,42 @@
+# Environment & secret files (strictly excluded; keep .env.example only)
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*credentials*
+
+# RelateDB binary stores (exclude large stores, keep bundled demo store < 60 MiB)
+*.rl
+*.rl.*
+*.wal
+*.auth-token
+!data/fda483_demo.rl
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+
+# Node / Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+dist/
+*.tsbuildinfo
+
+# Logs, temporary files & OS artifacts
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
+
+# Brag video output
+brag-output*/

@@ -1,0 +1,21 @@
+.prose {
+  max-width: 100%;
+  font-size: 13.5px;
+  line-height: 1.62;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.prose p {
+  margin-bottom: 10px;
+}
+.prose p:last-child {
+  margin-bottom: 0;
+}
+.prose code {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink);
+  background: var(--surface-3);
+  padding: 2px 5px;
+  border-radius: 5px;
+}

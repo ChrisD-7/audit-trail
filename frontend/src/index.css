@@ -1,0 +1,508 @@
+@import "tailwindcss";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, .dark, .dark *));
+
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --surface-0: #09090b;
+  --surface-1: #111114;
+  --surface-2: #18181c;
+  --surface-3: #222228;
+  --line: #27272e;
+  --line-strong: #3d3d47;
+  --ink: #f5f5f7;
+  --ink-muted: #a1a1aa;
+  --brand: #f5f5f7;
+  --brand-soft: rgba(255, 255, 255, 0.08);
+  --brand-line: rgba(255, 255, 255, 0.24);
+  --brand-hover: #ffffff;
+  --brand-ink: #09090b;
+  --rel: #a1a1aa;
+  --success: #4ade80;
+  --success-soft: rgba(74, 222, 128, 0.12);
+  --danger: #fb7185;
+  --danger-soft: rgba(251, 113, 133, 0.12);
+  --term-bg: #0e0e12;
+  --term-ink: #f4f4f5;
+  --term-dim: #71717a;
+  --term-kw: #d4d4d8;
+  --term-str: #a1a1aa;
+  --term-node: #f4f4f5;
+  --canvas-edge: #3b82f6;
+  --canvas-edge-hot: #60a5fa;
+  --chip-hover-bg: rgba(255, 255, 255, 0.06);
+  --focus: #f5f5f7;
+  --font: 'Noto Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --mono: 'Noto Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --ui-shadow: 0 1px 2px #0006, 0 12px 24px -16px #00000033;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  scrollbar-color: var(--line-strong) var(--surface-0);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --surface-0: #f3f4f6;
+  --surface-1: #f9fafb;
+  --surface-2: #eceef2;
+  --surface-3: #e2e5eb;
+  --line: #d1d5de;
+  --line-strong: #adb5c4;
+  --ink: #0e1014;
+  --ink-muted: #434b59;
+  --brand: #111318;
+  --brand-soft: rgba(17, 19, 24, 0.07);
+  --brand-line: rgba(17, 19, 24, 0.24);
+  --brand-hover: #272b33;
+  --brand-ink: #f8f9fa;
+  --rel: #434b59;
+  --success: #15803d;
+  --success-soft: rgba(21, 128, 61, 0.1);
+  --danger: #be123c;
+  --danger-soft: rgba(190, 18, 60, 0.1);
+  --term-bg: #ebeff4;
+  --term-ink: #111318;
+  --term-dim: #525b6a;
+  --term-kw: #111318;
+  --term-str: #434b59;
+  --term-node: #0e1014;
+  --canvas-edge: #2563eb;
+  --canvas-edge-hot: #1d4ed8;
+  --chip-hover-bg: rgba(14, 16, 20, 0.05);
+  --focus: #111318;
+  --ui-shadow: 0 1px 2px rgba(14, 16, 20, 0.06), 0 8px 24px rgba(14, 16, 20, 0.06);
+  scrollbar-color: var(--line-strong) var(--surface-0);
+}
+
+@theme {
+  --font-sans: 'Noto Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'Noto Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-block-size: 100dvb;
+  background-color: var(--surface-0);
+  color: var(--ink);
+  font-family: var(--font);
+  line-height: 1.5;
+  text-align: start;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Visually-hidden utilities */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.sr-only-control {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.skip-link:focus-visible {
+  position: fixed;
+  inset-block-start: 0.5rem;
+  inset-inline-start: 0.5rem;
+  z-index: 100;
+  padding: 0.5rem 0.875rem;
+  border-radius: 8px;
+  background-color: var(--surface-2);
+  color: var(--brand);
+  border: 1px solid var(--brand);
+  font: 500 12px/1 var(--font);
+  text-decoration: none;
+}
+
+/* High-contrast focus outline */
+:where(a:any-link, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Embedded bare inputs inside rounded containers delegate focus ring to their wrapper */
+.input-bare:focus,
+.input-bare:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* Balanced monochrome outside pulse halo to reinforce BorderBeam mono preset */
+@keyframes monoPulseDark {
+  0%, 100% {
+    box-shadow: 0 0 12px 1px rgba(255, 255, 255, 0.07), 0 0 24px 3px rgba(255, 255, 255, 0.03);
+  }
+  50% {
+    box-shadow: 0 0 18px 2px rgba(255, 255, 255, 0.15), 0 0 34px 5px rgba(255, 255, 255, 0.06);
+  }
+}
+@keyframes monoPulseLight {
+  0%, 100% {
+    box-shadow: 0 0 14px 2px rgba(15, 18, 24, 0.14), 0 0 28px 4px rgba(15, 18, 24, 0.06);
+  }
+  50% {
+    box-shadow: 0 0 22px 3px rgba(15, 18, 24, 0.28), 0 0 40px 6px rgba(15, 18, 24, 0.12);
+  }
+}
+:root[data-theme='dark'] .mono-pulse-boost {
+  animation: monoPulseDark 3.2s ease-in-out infinite;
+}
+:root[data-theme='light'] .mono-pulse-boost {
+  animation: monoPulseLight 3.2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mono-pulse-boost {
+    animation: none !important;
+  }
+}
+
+/* Native <details>/<summary> disclosure */
+.cypher-disclosure > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+  min-block-size: 36px;
+}
+
+.cypher-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.cypher-disclosure > summary::before {
+  content: "";
+  inline-size: 6px;
+  block-size: 6px;
+  flex-shrink: 0;
+  border-inline-end: 1.5px solid currentColor;
+  border-block-end: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  margin-inline-end: 2px;
+}
+
+.cypher-disclosure[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+/* Scrollable regions */
+.pane-scroll {
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Switch control */
+input[type="checkbox"][switch] {
+  accent-color: var(--brand);
+  cursor: pointer;
+  margin: 0;
+  flex-shrink: 0;
+}
+
+@supports not (appearance: base) {
+  input[type="checkbox"][switch].switch-fallback {
+    appearance: none;
+    inline-size: 2.25rem;
+    block-size: 1.25rem;
+    border-radius: 9999px;
+    border: 1px solid var(--line-strong);
+    background-color: var(--surface-3);
+    position: relative;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+
+  input[type="checkbox"][switch].switch-fallback::after {
+    content: "";
+    position: absolute;
+    inset-block-start: 2px;
+    inset-inline-start: 2px;
+    inline-size: 0.875rem;
+    block-size: 0.875rem;
+    border-radius: 9999px;
+    background-color: var(--ink-muted);
+    transition: transform 0.15s ease, background-color 0.15s ease;
+  }
+
+  input[type="checkbox"][switch].switch-fallback:checked {
+    background-color: var(--brand-soft);
+    border-color: var(--brand);
+  }
+
+  input[type="checkbox"][switch].switch-fallback:checked::after {
+    transform: translateX(0.95rem);
+    background-color: var(--brand);
+  }
+}
+
+.scope-radio:focus-visible + label {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Prose markdown inside chat responses */
+.agent-markdown {
+  color: var(--term-ink);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.62;
+  overflow-wrap: anywhere;
+}
+
+.agent-markdown h1,
+.agent-markdown h2,
+.agent-markdown h3,
+.agent-markdown h4 {
+  color: var(--ink);
+  font-weight: 600;
+  margin-block-start: 1em;
+  margin-block-end: 0.4em;
+  line-height: 1.3;
+}
+
+.agent-markdown h1 { font-size: 1.1rem; }
+.agent-markdown h2 { font-size: 0.98rem; }
+.agent-markdown h3 { font-size: 0.92rem; }
+
+.agent-markdown p {
+  margin-block: 0.55em;
+  text-wrap: pretty;
+}
+
+.agent-markdown ul,
+.agent-markdown ol {
+  margin-block: 0.5em;
+  padding-inline-start: 1.25rem;
+}
+
+.agent-markdown ul { list-style-type: disc; }
+.agent-markdown ol { list-style-type: decimal; }
+.agent-markdown li { margin-block: 0.25em; }
+
+.agent-markdown strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.agent-markdown code {
+  font-family: var(--mono);
+  font-size: 0.84em;
+  background-color: var(--surface-3);
+  color: var(--brand);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 0.1em 0.38em;
+}
+
+.agent-markdown pre {
+  background-color: var(--term-bg);
+  color: var(--term-ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.75rem 0.875rem;
+  overflow-x: auto;
+  margin-block: 0.65em;
+}
+
+.agent-markdown pre code {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  padding: 0;
+}
+
+.agent-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-block: 0.65em;
+  font-size: 13px;
+}
+
+.agent-markdown th,
+.agent-markdown td {
+  border: 1px solid var(--line);
+  padding: 0.45rem 0.65rem;
+  text-align: start;
+}
+
+.agent-markdown th {
+  background-color: var(--surface-3);
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.agent-markdown blockquote {
+  border-inline-start: 2px solid var(--brand);
+  padding-inline-start: 0.75rem;
+  margin-inline-start: 0;
+  color: var(--ink-muted);
+}
+
+@media (pointer: coarse) {
+  input[type="search"],
+  input[type="text"],
+  select,
+  textarea {
+    font-size: max(1rem, 0.875rem);
+  }
+}
+
+@media (forced-colors: active) {
+  .lg-tab-btn[aria-selected='true'] {
+    outline: 2px solid Highlight;
+  }
+
+  :where(a:any-link, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
+
+/* Responsive desktop resizable split workspace (>= 1024px) */
+.split-workspace {
+  display: flex;
+  flex-direction: column;
+}
+
+.split-pane {
+  min-width: 0;
+}
+
+@media (min-width: 1024px) {
+  .split-workspace {
+    flex-direction: row;
+  }
+
+  .split-pane {
+    flex: var(--pane-flex, 1) 1 0%;
+    height: 100%;
+    min-height: 0;
+  }
+}
+
+/* Draggable pane splitters (dark/light) */
+.pane-splitter {
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background-color: var(--surface-0);
+  touch-action: none;
+  user-select: none;
+}
+
+.pane-splitter--vertical {
+  display: none;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+}
+
+@media (min-width: 1024px) {
+  .pane-splitter--vertical {
+    display: flex;
+  }
+}
+
+.pane-splitter--horizontal {
+  display: flex;
+  height: 6px;
+  width: 100%;
+  cursor: row-resize;
+}
+
+.pane-splitter-line {
+  position: absolute;
+  background-color: var(--line);
+  transition: background-color 0.14s var(--ease);
+}
+
+.pane-splitter--vertical .pane-splitter-line {
+  inset-block: 0;
+  inset-inline-start: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+}
+
+.pane-splitter--horizontal .pane-splitter-line {
+  inset-inline: 0;
+  inset-block-start: 50%;
+  height: 1px;
+  transform: translateY(-50%);
+}
+
+.pane-splitter:hover .pane-splitter-line,
+.pane-splitter:focus-visible .pane-splitter-line,
+.pane-splitter[data-dragging='true'] .pane-splitter-line {
+  background-color: var(--brand);
+}
+
+.pane-splitter--vertical:hover .pane-splitter-line,
+.pane-splitter--vertical:focus-visible .pane-splitter-line,
+.pane-splitter--vertical[data-dragging='true'] .pane-splitter-line {
+  width: 2px;
+}
+
+.pane-splitter--horizontal:hover .pane-splitter-line,
+.pane-splitter--horizontal:focus-visible .pane-splitter-line,
+.pane-splitter--horizontal[data-dragging='true'] .pane-splitter-line {
+  height: 2px;
+}
+
+.pane-splitter-dots {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 4px;
+  background-color: var(--surface-1);
+}
+
+.pane-splitter--vertical .pane-splitter-dots {
+  flex-direction: column;
+}
+
+.pane-splitter--horizontal .pane-splitter-dots {
+  flex-direction: row;
+}
+
+.pane-splitter-dots i {
+  display: block;
+  width: 3px;
+  height: 3px;
+  border-radius: 9999px;
+  background-color: var(--ink-muted);
+  opacity: 0.45;
+  transition: background-color 0.14s var(--ease), opacity 0.14s var(--ease);
+}
+
+.pane-splitter:hover .pane-splitter-dots i,
+.pane-splitter:focus-visible .pane-splitter-dots i,
+.pane-splitter[data-dragging='true'] .pane-splitter-dots i {
+  background-color: var(--brand);
+  opacity: 1;
+}
