@@ -94,7 +94,7 @@ RETURN o, score
 
 ### Inspect the store yourself
 
-Run from the repo root (requires the `relate` CLI, see below). Every command here was run against the bundled file.
+Run from the repo root (requires the `relate` CLI, see Prerequisites). The commands also work while the demo server is running. Every command here was run against the bundled file.
 
 ```bash
 # Node counts by label
@@ -126,19 +126,20 @@ relate query --database data/fda483_demo.rl --read-only \
 
 ### Prerequisites
 
-- **Relate CLI:** `curl -sSfL https://relatedb.ai/install.sh | bash` (installs to `~/.local/bin`; add it to your `PATH`, then check with `relate --version`). Developed against v1.0.1.
-- **Python 3.11+** with `python -m pip install -r requirements.txt`
-- **Node 20+ and npm**, used once to build the frontend (`start_demo.sh` does it automatically if `frontend/dist` is missing)
+- **Relate CLI:** `curl -sSfL https://relatedb.ai/install.sh | bash` (installs to `~/.local/bin`; add it to your `PATH`, then check with `relate --version`). Developed against v1.0.1; the installer fetches the latest release, and v1.5.0 also works (tested in the Docker image).
+- **Python 3.11+** (tested on 3.11 and 3.14). A venv is recommended: `python3 -m venv .venv && . .venv/bin/activate && python -m pip install -r requirements.txt`. Activate it before running the script. `start_demo.sh` uses `$PYTHON_BIN` if set, otherwise `python3` on your `PATH`; set `PYTHON_BIN=/path/to/python` to override.
+- **Node 20+ and npm**, used once to build the frontend (`start_demo.sh` does it automatically if `frontend/dist` is missing). The first start runs `npm ci` and a build (roughly 10–60 s depending on network); later starts take seconds. Docker needs no local Node.
 
 ### Quick start
 
 ```bash
 git clone https://github.com/ChrisD-7/fda483-relate.git && cd fda483-relate
+python3 -m venv .venv && . .venv/bin/activate
 python -m pip install -r requirements.txt
 ./scripts/start_demo.sh
 ```
 
-Open <http://127.0.0.1:8484>. The script starts `relate serve` (HTTP `7481`, MCP `8006`, read-only) on the bundled store and then the FastAPI app with the React UI on `8484`.
+Open <http://127.0.0.1:8484> (or `http://127.0.0.1:$PORT` if you changed `PORT`). The script starts `relate serve` (HTTP `7481`, MCP `8006`, read-only) on the bundled store and then the FastAPI app with the React UI on `8484`.
 
 To change ports, set `PORT` (web UI, default `8484`), `RELATE_HTTP_PORT` (default `7481`) and `RELATE_MCP_PORT` (default `8006`) before running the script, for example `PORT=9000 RELATE_HTTP_PORT=7500 RELATE_MCP_PORT=8100 ./scripts/start_demo.sh`.
 
@@ -170,7 +171,7 @@ docker run --rm -p 8484:8484 -e OPENROUTER_API_KEY=... opaque
 
 ### Connect an AI agent over MCP
 
-`relate serve` exposes the same read-only store as an MCP server (streamable HTTP, JSON-RPC at the server root; `/mcp` also works). Tools: `get_schema` and `read_cypher`. With the default demo ports:
+`relate serve` exposes the same read-only store as an MCP server (streamable HTTP, JSON-RPC at the server root; `/mcp` also works). Tools: `get_schema` and `read_cypher`. `read_cypher` takes `{"statement": "<cypher>"}`, and requests should send `Accept: application/json, text/event-stream`. With the default demo ports:
 
 ```json
 {
@@ -184,6 +185,12 @@ docker run --rm -p 8484:8484 -e OPENROUTER_API_KEY=... opaque
 claude mcp add --transport http opaque-fda483 http://127.0.0.1:8006
 ```
 
+Quick check with curl:
+
+```bash
+curl -s -X POST http://127.0.0.1:8006 -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_cypher","arguments":{"statement":"MATCH (n) RETURN count(n) AS n"}}}'
+```
+
 The **Relate** popover in the app has a **Copy MCP config** button that copies this snippet with your running port.
 
 ### Tests
@@ -194,7 +201,7 @@ python -m pytest tests/ -q          # unit and live-store tests; needs the demo 
 
 The live tests read `RELATE_HTTP_URL` (default `http://127.0.0.1:7479`), so with the demo on its default ports run `RELATE_HTTP_URL=http://127.0.0.1:7481 python -m pytest tests/ -q`.
 
-Browser E2E audit (22 checks; needs `python -m pip install playwright && python -m playwright install chromium`):
+Browser E2E audit (22 checks; needs `python -m pip install playwright && python -m playwright install chromium`, which downloads a browser, ~150 MB):
 
 ```bash
 OPAQUE_URL=http://127.0.0.1:8484/ python tests/e2e_ui_audit.py

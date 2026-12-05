@@ -1,33 +1,61 @@
-# FDA 483 Relate — Demo Video Script (<= 2:00)
+# Opaque: Demo Video Script (target 1:45, hard cap 2:00)
 
-Target runtime: **1 minute 50 seconds** (`1440x900` browser recording on live app, zero login wall).
+Record your own screen and voice. Public video, no login. The video must show the key-dependent features working (live chat agent) and Relate clearly (single `.rl` file, `relate serve`, engine popover, MCP client).
 
----
+## Timed script (about 150 words per minute)
 
-### 0:00 – 0:20 | The Problem & Live RelateDB Architecture
-- **Screen:** Open **FDA 483 Relate** (`https://fda483.org` or `http://127.0.0.1:8484`). Highlight the dark `relatedb.ai` workspace top bar fed by `GET /api/health` (`2,602` 483s · `15,479` Obs · `4,308` WLs · `qwen3-embedding-8b` · live `ms` · `fda483.rl`) and the initial live **RelateGraph** canvas on the right.
-- **Voiceover:**
-  > "FDA Form 483 inspection reports, establishment records, and Warning Letters live in separate silos—thousands of scanned PDFs with no unified query layer. **FDA 483 Relate** packs the entire multi-hop regulatory evidence graph into a single persistent **RelateDB** `.rl` file—serving hybrid search, three unified 2048-dimensional Qwen3 vector indexes, and an MCP server from one read-only process with zero login."
+| Time | On screen | Voice-over | Words |
+|---|---|---|---|
+| 0:00-0:12 | Browser on the landing page, then the dark chat view with the RelateGraph canvas visible. | "FDA Form 483s, Warning Letters and Recalls live in separate systems and scanned PDFs. Quality teams, auditors and investors stitch them together by hand. Opaque connects them in one graph." | 30 |
+| 0:12-0:27 | Terminal, large font. Type `./scripts/start_demo.sh` (already warm: show its output lines "relate serve ... HTTP 7481 / MCP 8006"). Then type `ls -lh data/fda483_demo.rl` (shows about 40M). | "One command starts it. The whole graph is a single forty-megabyte Relate file, opened read-only and served over both HTTP and MCP from one process." | 25 |
+| 0:27-1:02 | Switch to browser. Click the chat box ("Ask a question or follow up"), paste the question below, press Enter. Show the tool steps streaming (Cypher in code blocks, row counts, ms), then the answer table and the RelateGraph filling with Establishment, Inspection, WarningLetter, Recall nodes. | "Now a question no single FDA system answers: how did Magellan Diagnostics go from a Form 483 to a Warning Letter to a Recall? The agent writes Cypher against Relate. It finds the establishment, follows the escalation edge, one hundred sixteen days to the Warning Letter, then its recalls. Every query is shown, and the same hops build the graph on the right." | 63 |
+| 1:02-1:20 | Click the Observation #4 node (or the `[... Obs #4 · p.4]` citation chip). Inspector opens the Form 483 PDF at page 4. Click "Download PDF". | "Every claim cites its source. Click an observation and the Inspector opens the exact page of the original Form 483. One click downloads the PDF." | 25 |
+| 1:20-1:37 | Click the top-right "Relate" button: nodes, relationships, indexes 18/18 online, last query ms. Click "Copy MCP config". Cut to terminal: run the MCP command from "Fallbacks" (or Claude Code with the server added) returning Magellan, 116 days, 4 recalls. | "The Relate button shows the live engine: nodes, relationships, eighteen of eighteen indexes online and query time in milliseconds. Copy the MCP config, and an agent such as Claude Code queries the same file over MCP." | 36 |
+| 1:37-1:45 | Full-screen title card or README top with repo URL: `github.com/ChrisD-7/fda483-relate`. | "Opaque, for regulatory teams, auditors and investors. A single-file Relate store, MIT licensed, on GitHub." | 15 |
 
-### 0:20 – 0:55 | Chat-First Multi-Hop Agent, Live SSE Streaming & Multi-Turn Memory
-- **Screen:**
-  1. In **Chat** mode, point out the locked model badge (`deepseek/deepseek-v4.1-flash-1017:floor`), the `600`-character safeguarded prompt box, and click a starter multi-hop preset or ask a live regulatory question (e.g., *"Which sterile drug manufacturers escalated fastest from Form 483 to a Warning Letter?"*).
-  2. Show the live SSE stream (`ScanBars` + real-time `Step 1 · run_readonly_cypher · ms · rows` cards), the grounded markdown answer, separate `RelateDB:` vs `Total:` timings, and the right-side **RelateGraph** animating into place for that turn.
-  3. Ask a quick follow-up question in the same thread showing the `Context: 1 turn` pill (`history` sent in session-only browser-tab memory) updating the graph dynamically.
-- **Voiceover:**
-  > "Every question streams live SSE tool steps from RelateDB—executing read-only vector similarity and multi-hop Cypher queries with full query provenance, follow-up thread context in browser memory, and an automatically hydrated regulatory subgraph on the right."
+Total spoken: about 194 words, about 1:18 at 150 wpm. The rest of the 1:45 is silent screen time (typing, the live agent wait of about 12 s, clicks), so speak at a relaxed pace and let the steps stream. If it runs over 1:55, trim the terminal segment, not the chat.
 
-### 0:55 – 1:25 | Interactive `RelateGraph` Dragging & `INSPECTOR & PDF` Evidence
-- **Screen:**
-  1. Drag an `:Inspection` or `:Observation` node card on the **RelateGraph** canvas to show live orthogonal Manhattan edge re-routing with zero card overlap, then click **Reset** (or **Fit**).
-  2. Click a node card (or click a rendered citation chip `[FEI ... · Obs #1 · p.X]`) to switch the right pane to **INSPECTOR & PDF**.
-  3. Click observation page pills (`#page=N`), toggle **Compare 3-Engine OCR vs Legacy**, and point out **`Download PDF ↓`** (`/api/pdf/{stem}?download=1`).
-- **Voiceover:**
-  > "You can drag nodes to rearrange any dense compliance graph with live edge re-routing, or click any node or citation chip to open **Inspector & PDF**—jumping straight to the exact Form 483 PDF page or downloading the official document."
+**Chat question (paste, 80 chars):** `How did Magellan Diagnostics go from a Form 483 to a Warning Letter to a Recall?`
 
-### 1:25 – 1:50 | 3-Index Hybrid `Search` Mode & 10-Second Local Setup
-- **Screen:**
-  1. Switch to **Search** in the top bar, toggle scope tabs (`All (3 Vector Indexes)`, `Observations (obs_emb)`, `Whole Form 483s (doc_emb)`, `Warning Letters (wl_emb)`) and **Escalated to Warning Letter Only**.
-  2. Click a search hit to open the same right-hand PDF + **Expand FEI Subgraph** inspector and expand **Executed Cypher** latency.
-- **Voiceover:**
-  > "Switch to **Search** anytime to query all three unified `2048d` cosine HNSW indexes alongside fulltext search—and run the entire demo locally out of one 35 MiB `.rl` file with `./scripts/start_demo.sh` in ten seconds."
+Why this one: the Magellan Form 483 has a bundled PDF, escalated in 116 days (CMS:532743), and the demo store has 4 recalls for it. Observation page numbers match ordinals (Obs #4 = p.4).
+
+## Recording setup
+1. `cp .env.example .env`, set `OPENROUTER_API_KEY`, then `./scripts/start_demo.sh`. Open http://127.0.0.1:8484. Keep `DAILY_AGENT_LIMIT=20` (or set `DEV_UNLIMITED_LOCAL=1`) so takes do not hit the cap.
+2. The bundled store is a 140-inspection subset: expect 4 Magellan recalls, not the larger store's count. Do not rehearse against any other build.
+3. Pre-warm: ask the question once, then reload. Answers are cached in memory only (same process, same store), so do not restart the script between rehearsal and recording. A repeat of the exact question replays instantly from cache (steps still stream). For a truly live take, change the wording slightly (about 12 s of live agent time).
+4. Browser 1440x900 (or 1920x1080), dark theme, zoom 100%, bookmarks bar hidden, other tabs closed, notifications off. Terminal font 20pt or larger, clear history, `cd` into the repo first.
+5. Install the MCP client ahead of time: `claude mcp add --transport http opaque-fda483 http://127.0.0.1:8006`.
+
+## Shot checklist
+- [ ] Landing page and chat view in dark theme, no personal data or bookmarks visible
+- [ ] `./scripts/start_demo.sh` output showing HTTP and MCP ports
+- [ ] `ls -lh data/fda483_demo.rl` showing about 40M
+- [ ] Question typed or pasted in the chat box
+- [ ] Cypher tool steps visible (code blocks, rows, ms)
+- [ ] RelateGraph shows Recall nodes
+- [ ] Inspector shows PDF page 4, Download PDF clicked
+- [ ] Relate popover: nodes, relationships, 18/18 indexes, ms, Copy MCP config clicked
+- [ ] MCP client or curl returns rows from the same store
+- [ ] Repo URL on screen at the end; total length 1:45 or less (never over 2:00)
+
+## Fallbacks
+- Live LLM slow or failing: click the preset "Fastest 483 to Warning Letter escalations" (cached, instant, graph and citations, no key needed). Presets: fastest_escalations, data_integrity, top_cfr_escalated, sterile_aseptic, repeat_offenders. Say "a cached starter prompt" in the voice-over.
+- Need a PDF jump from a different path: Search, scope Form 483, query `sterile`, open OSRX Inc., Inspector shows its PDF.
+- No MCP client available: run this in the terminal (no session handshake needed):
+
+```bash
+curl -s -X POST http://127.0.0.1:8006 -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_cypher","arguments":{"statement":"MATCH (e:Establishment {id:\"FEI:1218996\"})<-[:AT_ESTABLISHMENT]-(i:Inspection)-[x:ESCALATED_TO]->(w:WarningLetter) MATCH (e)-[:HAD_RECALL]->(r:Recall) RETURN e.fda_legal_name AS firm, x.days_after_483 AS days, w.id AS wl, count(r) AS recalls"}}}'
+```
+
+  The rows come back in `result.content[0].text` (JSON: Magellan Diagnostics, Inc., 116, CMS:532743, 4). Pipe through `python3 -c 'import sys,json;print(json.loads(json.load(sys.stdin)["result"]["content"][0]["text"])["rows"])'` for a clean line.
+
+## Upload notes
+- YouTube, visibility Public or Unlisted (must play without login). Check the link in a private window.
+- Title: `Opaque: FDA Form 483 to Warning Letter to Recall in one Relate graph`
+- Description template:
+  ```
+  Opaque links FDA Form 483s, Warning Letters and Recalls in a single-file Relate graph, with a live multi-hop agent, page-level PDF citations, and an MCP server over the same store.
+  Repo (MIT): https://github.com/ChrisD-7/fda483-relate
+  Built for the Relate by Neo4j hackathon. Public FDA records only.
+  ```
+- After uploading, add the video link to the README and the Devpost submission.
