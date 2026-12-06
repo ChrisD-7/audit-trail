@@ -16,6 +16,7 @@ Commands assume the repo root and the default ports (web 8484, Relate HTTP 7481,
 | `pytest` live tests fail to connect | `RELATE_HTTP_URL` is not set to your Relate HTTP port (the tests look at 7481 by default) | Set it to your Relate HTTP port: `RELATE_HTTP_URL=http://127.0.0.1:7481 python -m pytest tests/ -q` |
 | `ModuleNotFoundError: playwright` or a missing browser | The E2E audit is optional | `python -m pip install playwright && python -m playwright install chromium` (about 150 MB). Skip it if offline |
 | `relate query` prints `toon`-style rows | Piped output uses a compact format | Add `--json` (or `--csv`, `--markdown`) for another format |
+| `http session: Broken pipe (os error 32)` in the relate log | A client (for example `curl ... | head -c`) closed the connection early | Harmless; ignore it |
 | A write attempt fails | The store is read-only by design | Do not work around it. Use `:memory:` or a copy for experiments |
 
 ## Stopping cleanly

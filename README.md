@@ -4,7 +4,7 @@ Ask how an FDA inspection finding became a Warning Letter and a Recall, see FDA'
 
 ![Opaque: chat answer with the RelateGraph canvas](docs/screenshots/01-chat-graph.png)
 
-Built on Relate (single-file graph store) · MIT
+Built on Relate (single-file graph store) · app code MIT-licensed
 
 ## Use case
 
@@ -26,7 +26,7 @@ Built on Relate (single-file graph store) · MIT
 | `Inspection -[:SIGNED_BY]-> Inspector`, `-[:ISSUED_BY]-> DistrictOffice`, `-[:ISSUED_TO]-> ReportRecipient` | Who signed, which district office, who received it |
 | `pdf_page`, `pdf_page_end` on `Observation` | Page-level provenance, so the Inspector opens `file.pdf#page=N` |
 
-**Example questions** (the built-in starter prompts, six in all; three are shown here):
+**Example questions** (the built-in starter prompts, six in all; four are shown here):
 
 - Which FDA-verified establishments escalated fastest from Form 483 to a Warning Letter, and what were their Observation #1 findings and exact PDF pages?
 - Which 21 CFR citations appear most frequently in Form 483s that escalated to Warning Letters, with example observations and PDF page numbers?

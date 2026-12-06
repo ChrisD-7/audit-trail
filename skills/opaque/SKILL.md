@@ -25,7 +25,7 @@ Run all commands from the repo root (the folder with `README.md` and `scripts/`)
 4. Python environment:
 
 ```bash
-python3 -m venv .venv && . .venv/bin/activate
+python3 -m venv .venv && . .venv/bin/activate   # any 3.11+ interpreter, e.g. python3.11 -m venv .venv
 python -m pip install -r requirements.txt
 ```
 
@@ -39,6 +39,8 @@ Start in the background and keep the PID. Check the ports first (`ss -ltn | grep
 . .venv/bin/activate
 PORT=8484 RELATE_HTTP_PORT=7481 RELATE_MCP_PORT=8006 ./scripts/start_demo.sh > /tmp/opaque.log 2>&1 &
 echo $! > /tmp/opaque.pid
+# If your shell does not persist between commands, or you used setsid/nohup, $! may not be the live PID:
+# find the real PIDs with: ss -ltnp | grep -E ':(8484|7481|8006)\b'
 ```
 
 The first start may build the UI (10 to 60 s). Wait for health (up to 3 minutes):
@@ -53,13 +55,13 @@ Expected:
 - `/api/health`: `"status":"ok"`, `"relate_connected":true`, a `counts` object (inspections, observations, establishments, warning_letters, escalations, recalls) and `sample_pdf_count`.
 - `/api/engine`: `"access_mode":"embedded (in-process)"`, `"read_only":true`, `indexes_online` equal to `indexes_total`, plus `node_count`, `relationship_count` and a `labels` list.
 
-Do not trust remembered numbers. Compare `counts`, `node_count`, `relationship_count` and `indexes_total` with the figures stated in `README.md` ("Node counts in the bundled store", "Where the data lives"). Report any mismatch as a finding.
+Do not trust remembered numbers. Compare `counts`, `node_count`, `relationship_count` and `indexes_total` with the figures stated in `README.md` ("Node counts in the bundled store", "Where the data lives"). Compare the label counts, the node and relationship totals and the index count; other health fields (for example `verified_establishments`, `escalations`) are informational. Report any mismatch as a finding.
 
 If `access_mode` is `http (relate serve)`, the log has a `falling back to http` line; see troubleshooting. The app still works.
 
 ## 3. Verify without a key
 
-Each check should return HTTP 200. Add `--noproxy '*'` to every curl.
+Each check should return HTTP 200; a valid JSON body (or `%PDF-` for the PDF) counts as a pass when output is truncated. Add `--noproxy '*'` to every curl.
 
 ```bash
 B=http://127.0.0.1:8484
@@ -158,4 +160,4 @@ To see the UI, open `http://127.0.0.1:8484` (starter prompts, Search, graph canv
 
 ## 7. Report
 
-Summarize: versions (`relate --version`, Python, Node), health and engine results (including the README comparison), each check above as pass or fail, pytest result, and anything that failed with the log line. Then stop the demo.
+Summarize: versions (`relate --version`, Python, Node), health and engine results (including the README comparison), each check above as pass or fail, pytest result, E2E result (x/24) if run, and anything that failed with the log line. Then stop the demo.
