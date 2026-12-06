@@ -6,6 +6,8 @@ Ask how an FDA inspection finding became a Warning Letter and a Recall, see FDA'
 
 Built on Relate (single-file graph store) · app code MIT-licensed
 
+**Fastest way to try it:** ask your coding agent to run `npx skills add https://github.com/ChrisD-7/fda483-relate --skill opaque`, then say "set up and open Opaque". It installs, starts and opens the app at http://127.0.0.1:8484 (no API key needed). Manual steps are in [Setup and run](#setup-and-run).
+
 ## Use case
 
 **Who:** pharma and biotech quality and regulatory teams, auditors, consultants, and investors doing diligence on a manufacturer.

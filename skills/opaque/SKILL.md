@@ -1,6 +1,6 @@
 ---
 name: opaque
-description: Install, run and verify Opaque (FDA 483 → Warning Letter → Recall graph on Relate) for judging or evaluation; use when asked to set up, run, test or explore this repository.
+description: Install, run, open and verify Opaque (FDA 483 → Warning Letter → Recall graph on Relate) for judging or evaluation; use when asked to set up, run, open, test or explore this repository.
 version: 1.0.0
 ---
 
@@ -9,6 +9,29 @@ version: 1.0.0
 Opaque loads FDA Form 483 inspections, Warning Letters and Recalls into one Relate graph (single file `data/fda483_demo.rl`) with a FastAPI backend and a React UI. Everything below runs locally, read-only, and needs no API key except live chat.
 
 Run all commands from the repo root (the folder with `README.md` and `scripts/`). Examples use the default ports: web 8484, Relate HTTP 7481, MCP 8006.
+
+## 0. Quick start (do this first)
+
+Five steps from a fresh clone to the app open in a browser. No API key needed.
+
+```bash
+# 1. Tools: Relate CLI, Python 3.11+, Node 20+ (Node only builds the UI once)
+command -v relate >/dev/null || { curl -sSfL https://relatedb.ai/install.sh | bash; export PATH="$HOME/.local/bin:$PATH"; }
+# 2. Install
+python3 -m venv .venv && . .venv/bin/activate && python -m pip install -q -r requirements.txt
+# 3. Start (background); use PORT / RELATE_HTTP_PORT / RELATE_MCP_PORT if 8484 / 7481 / 8006 are busy
+./scripts/start_demo.sh > /tmp/opaque.log 2>&1 &
+# 4. Wait until ready (first start builds the UI, up to ~1 minute)
+for i in $(seq 1 90); do curl -s --noproxy '*' http://127.0.0.1:8484/api/health | grep -q '"status":"ok"' && break; sleep 2; done
+# 5. Open the app
+URL=http://127.0.0.1:8484
+(xdg-open "$URL" || open "$URL" || cmd.exe /c start "$URL") >/dev/null 2>&1 || echo "Open $URL in your browser"
+```
+
+Tell the user: "Opaque is running at http://127.0.0.1:8484. Try a starter prompt, click a graph node to open the Inspector at the exact PDF page, and open the **Relate** button (top right) for the engine and MCP config."
+On a headless or remote machine there is no browser: give the URL (or forward the port) and, if Playwright is installed, save a screenshot as proof: `python -c "from playwright.sync_api import sync_playwright as p; b=p().start().chromium.launch(); pg=b.new_page(viewport={'width':1440,'height':900}); pg.goto('http://127.0.0.1:8484'); pg.wait_for_timeout(2000); pg.screenshot(path='opaque.png')"`.
+
+Then run the full checks in sections 2–3 if you are asked to verify, and stop the demo when done (section 6).
 
 ## Selection guidance
 
