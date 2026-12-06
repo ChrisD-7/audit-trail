@@ -41,4 +41,11 @@ export const FALLBACK_PRESETS: ReadonlyArray<StarterPreset> = [
     question:
       'Which establishments have multiple Form 483 inspections or multiple Warning Letters, and which countries have the most escalations?',
   },
+  {
+    id: 'oai_escalated_recall',
+    title: 'OAI Inspections Escalated to Warning Letter and Recall',
+    shortLabel: 'OAI inspections that escalated to a Warning Letter and a Recall, with official CFR citations',
+    question:
+      'Which OAI inspections escalated to a Warning Letter and a Recall, and which CFRs did FDA cite?',
+  },
 ]

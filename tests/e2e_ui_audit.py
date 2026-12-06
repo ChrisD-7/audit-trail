@@ -261,6 +261,46 @@ def main() -> int:
         else:
             check("inspector_opened_483", False, "No 483 search hits found")
 
+        # FDA Data Dashboard enrichment: classification filter -> OAI badge + official citation chip
+        active_search.locator("label[for='search-scope-483_docs']").click()
+        page.wait_for_timeout(300)
+        filters_btn = active_search.locator("button[aria-expanded]", has_text="Filters").first
+        if filters_btn.count() > 0 and filters_btn.get_attribute("aria-expanded") != "true":
+            filters_btn.click()
+            page.wait_for_timeout(200)
+        cls_select = active_search.locator("select[title*='classification' i]").first
+        if cls_select.count() > 0:
+            cls_select.select_option("OAI")
+            page.wait_for_timeout(1500)
+            oai_hit = active_search.locator("article", has=page.locator("[data-classification='OAI']")).locator(
+                "button", has_text="Inspect"
+            ).first
+            if oai_hit.count() > 0:
+                oai_hit.click()
+                page.wait_for_timeout(1200)
+                inspector = page.locator("section[aria-label='Inspector and PDF Evidence']")
+                badge = inspector.locator("[data-testid='classification-badge'][data-classification='OAI']")
+                check(
+                    "inspector_oai_classification_badge",
+                    badge.count() >= 1 and badge.first.is_visible(),
+                    f"badge_count={badge.count()} title={(badge.first.get_attribute('title') or '')[:80] if badge.count() else ''!r}",
+                )
+                chip = inspector.locator("[data-testid='official-citation-chip']")
+                chip_text = chip.first.inner_text() if chip.count() > 0 else ""
+                check(
+                    "inspector_official_citation_chip",
+                    chip.count() >= 1 and chip.first.is_visible() and ("CFR" in chip_text or "FDCA" in chip_text),
+                    f"chip_count={chip.count()} text={chip_text!r}",
+                )
+            else:
+                check("inspector_oai_classification_badge", False, "No OAI 483 hit with Inspect button")
+                check("inspector_official_citation_chip", False, "No OAI 483 hit with Inspect button")
+            cls_select.select_option("")
+            page.wait_for_timeout(600)
+        else:
+            check("inspector_oai_classification_badge", False, "Classification filter select not found")
+            check("inspector_official_citation_chip", False, "Classification filter select not found")
+
         # Warning Letter scope + standardized Download PDF
         active_search.locator("label[for='search-scope-warning_letters']").click()
         page.wait_for_timeout(1200)

@@ -153,6 +153,16 @@ By default the backend opens the `.rl` read-only in-process via the `relate-db` 
 | The 5 starter prompts (cached answers) | Follow-up questions in a chat thread |
 | Relate engine popover, MCP server | |
 
+### Let your coding agent set it up
+
+Install the `opaque` skill and ask your coding agent to set up, run and verify Opaque:
+
+```bash
+npx skills add https://github.com/ChrisD-7/fda483-relate --skill opaque
+```
+
+From a local clone: `npx skills add ./fda483-relate --skill opaque` (add `-a <agent> -y` to skip the prompts). The skill is in `skills/opaque/`.
+
 ### For judges: API key
 
 > **Provider:** OpenRouter
@@ -204,7 +214,7 @@ The **Relate** popover in the app has a **Copy MCP config** button that copies t
 python -m pytest tests/ -q          # unit and live-store tests; needs the demo running for the live ones
 ```
 
-The live tests read `RELATE_HTTP_URL` (default `http://127.0.0.1:7479`), so with the demo on its default ports run `RELATE_HTTP_URL=http://127.0.0.1:7481 python -m pytest tests/ -q`.
+The live tests read `RELATE_HTTP_URL` (default `http://127.0.0.1:7481`, the demo's default Relate HTTP port); set it if you changed `RELATE_HTTP_PORT`, for example `RELATE_HTTP_URL=http://127.0.0.1:7500 python -m pytest tests/ -q`.
 
 Browser E2E audit (22 checks; needs `python -m pip install playwright && python -m playwright install chromium`, which downloads a browser, ~150 MB):
 

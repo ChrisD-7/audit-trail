@@ -83,9 +83,18 @@ export interface FeaturedFei {
   pdf_available?: boolean
 }
 
+export type InspectionClassification = 'OAI' | 'VAI' | 'NAI'
+
+export interface ClassificationFilterOption {
+  value: InspectionClassification
+  label: string
+  count: number
+}
+
 export interface FiltersResponse {
   countries: string[]
   product_types: string[]
+  classifications?: ClassificationFilterOption[]
   preset_questions: PresetQuestion[]
   featured_feis?: FeaturedFei[]
 }
@@ -135,6 +144,7 @@ export interface SearchHit {
   subject?: string | null
   source_url?: string | null
   issuing_office?: string | null
+  inspection_classification?: InspectionClassification | string | null
 }
 
 export interface SearchRequest {
@@ -144,6 +154,7 @@ export interface SearchRequest {
   country: string | null
   product_type: string | null
   escalated_only: boolean
+  classification?: InspectionClassification | null
   limit?: number
 }
 
@@ -154,6 +165,17 @@ export interface SearchResponse {
   executed_cypher: string[]
   total: number
   warning?: string | null
+}
+
+export interface OfficialCitation {
+  cfr: string
+  short_description?: string | null
+  long_description?: string | null
+  cite_id?: string | null
+  score?: number | null
+  method?: 'dashboard' | 'library_text' | string | null
+  fy_latest_year?: number | null
+  fy_latest_count?: number | null
 }
 
 export interface InspectionObservation {
@@ -170,6 +192,7 @@ export interface InspectionObservation {
   pdf_page_end?: number | null
   printed_page?: number | null
   cfr_citations?: string[]
+  official_citation?: OfficialCitation | null
 }
 
 export interface InspectionInspector {
@@ -198,6 +221,12 @@ export interface InspectionDetailResponse {
     observation_count?: number | null
     total_pages?: number | null
     source_file?: string | null
+    classification?: InspectionClassification | string | null
+    classification_full?: string | null
+    classification_all?: string[]
+    fda_inspection_id?: string | null
+    project_area?: string[]
+    dashboard_product_type?: string[]
     district_office?: {
       id?: string
       city?: string | null

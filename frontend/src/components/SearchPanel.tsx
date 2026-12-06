@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { searchEvidence } from '../api/client'
 import type {
+  InspectionClassification,
   FiltersResponse,
   SearchHit,
   SearchMode,
@@ -27,6 +28,7 @@ import type {
 import AIToolCalls, { type ToolCallItem } from '@/components/kokonutui/ai-tool-calls'
 import ScrollIndex from '@/components/kokonutui/scroll-index'
 import { FullscreenToggleButton } from './FullscreenToggleButton'
+import { ClassificationBadge } from './FdaDashboardBadges'
 import { ScanBars } from './ScanBars'
 
 interface SearchPanelProps {
@@ -74,6 +76,7 @@ export function SearchPanel({
   const countryId = useId()
   const productId = useId()
   const escId = useId()
+  const classId = useId()
 
   const [query, setQuery] = useState(initialQuery?.trim() || QUICK_QUERIES[0])
   const [scope, setScope] = useState<SearchScope>('all')
@@ -81,13 +84,15 @@ export function SearchPanel({
   const [country, setCountry] = useState('')
   const [productType, setProductType] = useState('')
   const [escalatedOnly, setEscalatedOnly] = useState(false)
+  const [classification, setClassification] = useState<InspectionClassification | ''>('')
   const [showFilters, setShowFilters] = useState(false)
 
   const activeFilterCount =
     (mode !== 'hybrid' ? 1 : 0) +
     (country ? 1 : 0) +
     (productType ? 1 : 0) +
-    (escalatedOnly ? 1 : 0)
+    (escalatedOnly ? 1 : 0) +
+    (classification ? 1 : 0)
 
   const [response, setResponse] = useState<SearchResponse | null>(null)
   const [loading, setLoading] = useState(true)
@@ -108,6 +113,7 @@ export function SearchPanel({
     country?: string
     productType?: string
     escalatedOnly?: boolean
+    classification?: InspectionClassification | ''
   }) => {
     abortRef.current?.abort()
     const controller = new AbortController()
@@ -124,6 +130,7 @@ export function SearchPanel({
           country: (overrides?.country ?? country) || null,
           product_type: (overrides?.productType ?? productType) || null,
           escalated_only: overrides?.escalatedOnly ?? escalatedOnly,
+          classification: (overrides?.classification ?? classification) || null,
           limit: 20,
         },
         controller.signal,
@@ -339,7 +346,7 @@ export function SearchPanel({
                     })}
                   </fieldset>
 
-                  <div className="grid grid-cols-3 gap-1.5 w-full">
+                  <div className="grid grid-cols-2 gap-1.5 w-full">
                     <label htmlFor={countryId} className="visually-hidden">
                       Country filter
                     </label>
@@ -378,6 +385,28 @@ export function SearchPanel({
                       {(filters?.product_types ?? []).map((pt) => (
                         <option key={pt} value={pt}>
                           {pt}
+                        </option>
+                      ))}
+                    </select>
+
+                    <label htmlFor={classId} className="visually-hidden">
+                      Inspection classification filter
+                    </label>
+                    <select
+                      id={classId}
+                      value={classification}
+                      onChange={(e) => {
+                        const next = e.target.value as InspectionClassification | ''
+                        setClassification(next)
+                        void runSearch({ classification: next })
+                      }}
+                      title="FDA Data Dashboard inspection classification (OAI / VAI / NAI)"
+                      className="w-full h-8 px-2.5 rounded-lg border border-[var(--line)] bg-[var(--surface-1)] text-[12px] font-medium text-[var(--ink)] hover:border-[var(--line-strong)] transition-colors truncate"
+                    >
+                      <option value="">All Classifications</option>
+                      {(filters?.classifications ?? []).map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.value} ({c.count})
                         </option>
                       ))}
                     </select>
@@ -486,12 +515,14 @@ export function SearchPanel({
                   setCountry('')
                   setProductType('')
                   setEscalatedOnly(false)
+                  setClassification('')
                   void runSearch({
                     scope: 'all',
                     mode: 'hybrid',
                     country: '',
                     productType: '',
                     escalatedOnly: false,
+                    classification: '',
                   })
                 }}
                 className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[var(--brand-line)] bg-[var(--brand-soft)] text-[var(--brand)] hover:border-[var(--brand)] text-xs font-medium cursor-pointer transition-colors"
@@ -527,6 +558,7 @@ export function SearchPanel({
                       ? ` #${hit.observation_number}`
                       : ''}
                   </span>
+                  <ClassificationBadge classification={hit.inspection_classification} />
                   {hit.fda_verified && (
                     <span className="inline-flex items-center gap-1 text-[var(--success)] font-medium">
                       <CheckCircle2 className="size-3" aria-hidden="true" />

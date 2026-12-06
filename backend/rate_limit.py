@@ -51,6 +51,14 @@ PRESET_QUESTIONS: list[dict[str, str]] = [
             "and which countries have the most escalations?"
         ),
     },
+    {
+        "id": "oai_escalated_recall",
+        "title": "OAI Inspections Escalated to Warning Letter and Recall",
+        "question": (
+            "Which OAI inspections escalated to a Warning Letter and a Recall, "
+            "and which CFRs did FDA cite?"
+        ),
+    },
 ]
 
 
@@ -152,7 +160,7 @@ class SlidingWindowRateLimiter:
                     cur_rem,
                     (
                         f"Burst limit reached ({self.burst_limit} live AI queries per {self.burst_window_seconds}s). "
-                        "Wait a moment or try one of the 5 cached preset questions."
+                        "Wait a moment or try one of the cached preset questions."
                     ),
                 )
             if len(dq) >= self.daily_limit:
@@ -161,7 +169,7 @@ class SlidingWindowRateLimiter:
                     0,
                     (
                         f"Daily live AI query limit ({self.daily_limit}) reached for this IP. "
-                        "Use any of the 5 cached preset questions or retry in 24 hours."
+                        "Use any of the cached preset questions or retry in 24 hours."
                     ),
                 )
             if len(self._global_hits) >= self.global_daily_limit:
@@ -170,7 +178,7 @@ class SlidingWindowRateLimiter:
                     0,
                     (
                         f"Global daily live AI query limit ({self.global_daily_limit}) reached. "
-                        "Use any of the 5 cached preset questions or retry later."
+                        "Use any of the cached preset questions or retry later."
                     ),
                 )
 

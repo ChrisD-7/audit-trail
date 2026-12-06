@@ -155,7 +155,7 @@ def test_helpers_cfr_reconciliation_and_ip_rate_limit():
     assert compute_reconciliation_status("plain text", None) == "standard"
     assert sanitize_fulltext_query("OOS: failed / (b)(4)") == "OOS failed b 4"
 
-    assert len(PRESET_QUESTIONS) == 5
+    assert len(PRESET_QUESTIONS) == 6
     assert match_preset("fastest_escalations") is not None
     assert match_preset(PRESET_QUESTIONS[0]["question"].upper()) is not None
 
@@ -940,7 +940,8 @@ async def test_live_health_models_filters_and_pdf_streaming(tmp_path: Path):
             f = r_f.json()
             assert len(f["countries"]) >= 1
             assert len(f["product_types"]) >= 3
-            assert len(f["preset_questions"]) == 5
+            assert len(f["preset_questions"]) == len(PRESET_QUESTIONS) == 6
+            assert {c["value"] for c in f["classifications"]} <= {"OAI", "VAI", "NAI"}
             assert len(f["featured_feis"]) >= 1
 
             # Traversal rejection on /api/pdf
@@ -1048,6 +1049,33 @@ async def test_live_search_inspection_and_graph_endpoints():
             assert len(detail["observations"]) >= 1
             assert "pdf_stem" in detail and "pdf_available" in detail
 
+            # FDA Data Dashboard enrichment keys are always present (null/empty when unmatched)
+            for key in ("classification", "classification_full", "classification_all", "fda_inspection_id", "project_area"):
+                assert key in detail["inspection"]
+            assert all("official_citation" in o for o in detail["observations"])
+
+            # Known OAI inspection in the bundled store: classification + official citation chips
+            r_oai = await client.get("/api/inspection/3011707930:297504")
+            assert r_oai.status_code == 200
+            oai = r_oai.json()
+            assert oai["inspection"]["classification"] == "OAI"
+            assert "Official Action Indicated" in oai["inspection"]["classification_full"]
+            cited = [o["official_citation"] for o in oai["observations"] if o["official_citation"]]
+            assert len(cited) >= 1
+            for oc in cited:
+                assert oc["cfr"] and oc["method"] in ("dashboard", "library_text")
+                assert oc["fy_latest_year"] is None or oc["fy_latest_count"] is not None
+                assert len(oc["long_description"] or "") <= 300
+
+            # Classification filter on search (inspection-level attribute)
+            r_cls = await client.post(
+                "/api/search", json={"query": "", "scope": "483_docs", "classification": "OAI", "limit": 5}
+            )
+            assert r_cls.status_code == 200
+            cls_hits = r_cls.json()["results"]
+            assert len(cls_hits) > 0
+            assert all(h["inspection_classification"] == "OAI" for h in cls_hits)
+
             r_404 = await client.get("/api/inspection/DOES_NOT_EXIST:999999")
             assert r_404.status_code == 404
 
@@ -1060,6 +1088,8 @@ async def test_live_search_inspection_and_graph_endpoints():
                 assert "embedding" not in node["properties"]
                 assert node["key"] == node["id"]
                 assert len(node["name"]) <= 26
+                if node["label"] == "Inspection":
+                    assert "classification" in node["properties"]
                 if node["label"] in ("Inspection", "Observation"):
                     assert "inspection_id" in node["properties"]
                     assert "pdf_available" in node["properties"]
@@ -1965,3 +1995,246 @@ async def test_embedded_falls_back_to_http_when_store_missing(tmp_path: Path, ca
                 if r.status_code == 200:  # needs a reachable relate serve; the fallback itself does not
                     assert r.json()["access_mode"].startswith("http")
     assert sum("falling back to http" in rec.getMessage() for rec in caplog.records) == 1
+
+
+# ---------------------------------------------------------------------------
+# FDA Data Dashboard enrichment: classification + official citation (Phase 6)
+# ---------------------------------------------------------------------------
+
+
+def _mock_settings(tmp_path: Path) -> Settings:
+    return Settings(
+        relate_http_url="http://127.0.0.1:7481",
+        relate_mcp_url="http://127.0.0.1:8006",
+        relate_database="neo4j",
+        pdf_dir=tmp_path,
+        fda_media_urls_path=tmp_path / "none.json",
+        frontend_dist_dir=tmp_path / "dist",
+        openrouter_api_key="",
+        openrouter_base_url="https://openrouter.ai/api/v1",
+        port=8484,
+        daily_agent_limit=20,
+        default_agent_model=LOCKED_AGENT_MODEL,
+    )
+
+
+def test_normalize_official_citation_shapes_and_fy_parsing():
+    from backend.search_service import normalize_official_citation
+
+    assert normalize_official_citation(None) is None
+    assert normalize_official_citation({}) is None
+    assert normalize_official_citation({"cfr": None}) is None
+
+    # fy_years/fy_counts are preferred; latest year wins regardless of order
+    oc = normalize_official_citation(
+        {
+            "cfr": "21 CFR 211.192",
+            "short_description": "Production record review",
+            "long_description": "x" * 500,
+            "cite_id": 2027,
+            "score": 0.98765432,
+            "method": "dashboard",
+            "fy_years": [2025, 2024, 2023],
+            "fy_counts": [243, 200, 150],
+            "fy_frequency": '{"2022": 1}',
+        }
+    )
+    assert oc["cfr"] == "21 CFR 211.192"
+    assert oc["cite_id"] == "2027"
+    assert oc["score"] == 0.9877
+    assert oc["method"] == "dashboard"
+    assert oc["fy_latest_year"] == 2025 and oc["fy_latest_count"] == 243
+    assert len(oc["long_description"]) <= 300 and oc["long_description"].endswith("…")
+
+    # falls back to the JSON fy_frequency string when the lists are missing
+    oc2 = normalize_official_citation(
+        {"cfr": "21 CFR 211.22(a)", "fy_frequency": '{"2006": 24, "2025": 68, "2019": 79}', "method": "library_text", "score": 0.9}
+    )
+    assert oc2["fy_latest_year"] == 2025 and oc2["fy_latest_count"] == 68
+    assert oc2["cite_id"] is None and oc2["long_description"] is None
+
+    # malformed fy data degrades to None instead of raising
+    oc3 = normalize_official_citation({"cfr": "FDCA 501(a)", "fy_frequency": "not json"})
+    assert oc3["fy_latest_year"] is None and oc3["fy_latest_count"] is None
+
+
+async def test_inspection_detail_classification_and_official_citation_mocked(tmp_path: Path):
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        stmt = json.loads(request.content.decode("utf-8")).get("statement", "")
+        seen.append(stmt)
+        if "i.classification AS classification" in stmt:
+            return httpx.Response(
+                200,
+                json={
+                    "data": {
+                        "fields": [
+                            "id", "cam", "fei", "firm_name", "firm_location", "establishment_type",
+                            "date_issued_iso", "classification", "classification_full", "classification_all",
+                            "fda_inspection_id", "project_area", "dashboard_product_type",
+                            "firms", "inspectors", "warning_letters", "source_file",
+                        ],
+                        "values": [[
+                            "1234567:300001", "300001", "1234567", "Acme Pharma", "Newark, NJ, United States", "Drug manufacturer",
+                            "2025-03-01", "OAI", "Official Action Indicated (OAI)", ["NAI", "OAI"],
+                            "9988776", ["Drug Quality Assurance"], ["Drugs"],
+                            [], [], [], "1234567_Acme_Pharma_300001.json",
+                        ]],
+                    },
+                    "timings": {"elapsed_ms": 1.0},
+                },
+            )
+        if "OFFICIAL_CITATION" in stmt:
+            return httpx.Response(
+                200,
+                json={
+                    "data": {
+                        "fields": ["id", "ordinal", "number", "heading", "is_repeat", "observation_text",
+                                   "observation_text_gemini", "pdf_page", "pdf_page_end", "printed_page",
+                                   "cfr_keys", "official_citation"],
+                        "values": [
+                            ["1234567:300001#001", 1, "1", "h1", False, "text one", None, 1, 1, 1, [],
+                             {"cfr": "21 CFR 211.192", "short_description": "Production record review",
+                              "long_description": "Production record review shall include...", "cite_id": "2027",
+                              "score": 1.0, "method": "dashboard", "fy_frequency": '{"2024": 200, "2025": 243}',
+                              "fy_years": [2024, 2025], "fy_counts": [200, 243]}],
+                            ["1234567:300001#002", 2, "2", "h2", False, "text two", None, 2, 2, 2, [], None],
+                        ],
+                    },
+                    "timings": {"elapsed_ms": 1.0},
+                },
+            )
+        return httpx.Response(200, json={"data": {"fields": [], "values": []}, "timings": {"elapsed_ms": 0.1}})
+
+    relate_mock = RelateClient("http://relate.local", client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    app = create_app(_mock_settings(tmp_path))
+    async with app.router.lifespan_context(app):
+        app.state.relate = relate_mock
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            r = await client.get("/api/inspection/1234567:300001")
+            assert r.status_code == 200
+            d = r.json()
+            insp = d["inspection"]
+            assert insp["classification"] == "OAI"
+            assert insp["classification_full"] == "Official Action Indicated (OAI)"
+            assert insp["classification_all"] == ["NAI", "OAI"]
+            assert insp["fda_inspection_id"] == "9988776"
+            assert insp["project_area"] == ["Drug Quality Assurance"]
+            assert insp["dashboard_product_type"] == ["Drugs"]
+            o1, o2 = d["observations"]
+            assert o1["official_citation"] == {
+                "cfr": "21 CFR 211.192",
+                "short_description": "Production record review",
+                "long_description": "Production record review shall include...",
+                "cite_id": "2027",
+                "score": 1.0,
+                "method": "dashboard",
+                "fy_latest_year": 2025,
+                "fy_latest_count": 243,
+            }
+            assert o2["official_citation"] is None  # no chip when there is no official citation
+    await relate_mock.aclose()
+    assert any("OFFICIAL_CITATION" in s for s in seen)
+
+
+def test_graph_builder_inspection_node_carries_classification(tmp_path: Path):
+    from backend.graph_builder import GraphBuilder
+
+    gb = GraphBuilder(EvidenceResolver(tmp_path, tmp_path / "none.json"))
+    nid = gb.add_inspection({"insp_id": "1:2", "cam": "2", "fei": "1", "firm_name": "F", "insp_classification": "VAI"})
+    assert gb.nodes[nid]["properties"]["classification"] == "VAI"
+    nid2 = gb.add_inspection({"insp_id": "3:4", "cam": "4", "fei": "3", "firm_name": "G"})
+    assert gb.nodes[nid2]["properties"]["classification"] is None
+
+
+async def test_search_classification_filter_mocked(tmp_path: Path):
+    captured: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        captured.append(body)
+        return httpx.Response(200, json={"data": {"fields": [], "values": []}, "timings": {"elapsed_ms": 0.1}})
+
+    relate_mock = RelateClient("http://relate.local", client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    app = create_app(_mock_settings(tmp_path))
+    async with app.router.lifespan_context(app):
+        app.state.relate = relate_mock
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            for scope in ("observations", "483_docs", "warning_letters"):
+                captured.clear()
+                r = await client.post(
+                    "/api/search",
+                    json={"query": "sterility", "scope": scope, "mode": "fulltext", "classification": "OAI", "limit": 3},
+                )
+                assert r.status_code == 200
+                assert captured, scope
+                assert all("$classification" in b["statement"] for b in captured), scope
+                assert all(b["parameters"]["classification"] == "OAI" for b in captured), scope
+
+            # Recalls carry their own Class I-III; an inspection classification filter yields no recall hits
+            captured.clear()
+            r_rc = await client.post(
+                "/api/search",
+                json={"query": "sterility", "scope": "recalls", "mode": "fulltext", "classification": "OAI"},
+            )
+            assert r_rc.status_code == 200 and r_rc.json()["results"] == [] and captured == []
+
+            # Unfiltered queries do not mention the parameter; unknown values are rejected
+            captured.clear()
+            await client.post("/api/search", json={"query": "sterility", "scope": "observations", "mode": "fulltext"})
+            assert captured and all("toUpper(coalesce(i.classification" not in b["statement"] for b in captured)
+            r_bad = await client.post("/api/search", json={"query": "x", "classification": "BOGUS"})
+            assert r_bad.status_code == 422
+    await relate_mock.aclose()
+
+
+async def test_oai_escalated_recall_preset_is_deterministic_and_key_free(tmp_path: Path):
+    preset = match_preset("which oai inspections escalated to a warning letter and a recall, and which cfrs did fda cite?")
+    assert preset is not None and preset["id"] == "oai_escalated_recall"
+    assert match_preset("oai_escalated_recall")["id"] == "oai_escalated_recall"
+
+    row = {
+        "fei_number": "3011707930", "firm_name": "WellRx LLC", "country": "United States",
+        "inspection_id": "3011707930:297504", "cam": "297504",
+        "source_file": "3011707930_WellRx_LLC_297504.json", "classification": "OAI",
+        "days_after_483": 316, "warning_letter_id": "CMS:506635", "marcs_id": "506635",
+        "recall_id": "RECALL:73058", "recall_class": "Class II",
+        "recall_reason": "Autologous Drops may be associated with lack of sterility assurance.",
+        "official_citation_count": 3, "observation_number": "1", "pdf_page": 1, "pdf_page_end": 1,
+        "official_citations": [
+            {"cfr": "21 CFR 211.113(b)", "observation_number": "1"},
+            {"cfr": "21 CFR 211.113(b)", "observation_number": "2"},
+            {"cfr": "FDCA 501(a)", "observation_number": "3"},
+        ],
+    }
+    fields = list(row.keys())
+    statements: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        stmt = json.loads(request.content.decode("utf-8")).get("statement", "")
+        statements.append(stmt)
+        if "OFFICIAL_CITATION" in stmt and "classification: 'OAI'" in stmt:
+            return httpx.Response(200, json={"data": {"fields": fields, "values": [[row[k] for k in fields]]}, "timings": {"elapsed_ms": 1.0}})
+        return httpx.Response(200, json={"data": {"fields": [], "values": []}, "timings": {"elapsed_ms": 0.1}})
+
+    relate_mock = RelateClient("http://relate.local", client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    app = create_app(_mock_settings(tmp_path))
+    async with app.router.lifespan_context(app):
+        app.state.relate = relate_mock
+        # isolate from the shared on-disk preset cache (persisted in the OS temp dir across runs)
+        from backend.rate_limit import AgentResponseCache
+
+        app.state.agent_cache = AgentResponseCache(tmp_path / "agent_cache.json")
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            r = await client.post("/api/agent/query", json={"question": preset["question"]})
+            assert r.status_code == 200
+            out = r.json()
+            assert out["cached"] is True
+            assert "WellRx LLC" in out["answer"]
+            assert "`21 CFR 211.113(b)` x2" in out["answer"]
+            assert "CMS:506635" in out["answer"] and "316 days" in out["answer"]
+            assert out["executed_queries"] and "RELATED_RECALL" in out["executed_queries"][0]["cypher"]
+            assert any(c.get("inspection_id") == "3011707930:297504" for c in out["citations"])
+    await relate_mock.aclose()
+    assert any("OFFICIAL_CITATION" in s for s in statements)

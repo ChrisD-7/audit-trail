@@ -18,6 +18,8 @@ export interface Palette {
   brand: string
   edgeMuted: string
   edgeHot: string
+  danger: string
+  warn: string
   tones: [string, string, string, string]
 }
 
@@ -37,6 +39,8 @@ function readPalette(): Palette {
     brand,
     edgeMuted: v('--canvas-edge', mute),
     edgeHot: v('--canvas-edge-hot', brand),
+    danger: v('--danger', '#fb7185'),
+    warn: v('--warn', '#fbbf24'),
     tones: [
       brand,
       v('--rel', '#818cf8'),
@@ -54,6 +58,18 @@ export function toneForLabel(label: string, tones?: readonly string[]): string {
     h = (h * 31 + ch.charCodeAt(0)) >>> 0
   }
   return palette[h % palette.length]
+}
+
+/** FDA Data Dashboard inspection classification carried on Inspection nodes (OAI/VAI/NAI). */
+export function nodeClassification(node: {
+  type?: string
+  properties?: Record<string, unknown>
+}): string | null {
+  if (node.type !== 'Inspection') return null
+  const raw = node.properties?.classification
+  if (typeof raw !== 'string') return null
+  const cls = raw.trim().toUpperCase()
+  return cls === 'OAI' || cls === 'VAI' || cls === 'NAI' ? cls : null
 }
 
 function compactCardLabel(raw: string, maxLen = 28): string {
@@ -560,7 +576,11 @@ export class RelateGraphEngine {
     return null
   }
 
-  private nodeSize(node: { displayName: string; type: string }): {
+  private nodeSize(node: {
+    displayName: string
+    type: string
+    properties?: Record<string, unknown>
+  }): {
     w: number
     h: number
   } {
@@ -568,7 +588,12 @@ export class RelateGraphEngine {
     c.font = `500 13.5px ${FONT_SANS}`
     const nameW = c.measureText(node.displayName).width * 1.06
     c.font = `500 11px ${FONT_SANS}`
-    const typeW = c.measureText(node.type || '').width * 1.08
+    let typeW = c.measureText(node.type || '').width * 1.08
+    const cls = nodeClassification(node)
+    if (cls) {
+      c.font = `600 10px ${FONT_SANS}`
+      typeW += 6 + c.measureText(cls).width + 10
+    }
     return { w: Math.max(108, Math.max(nameW, typeW) + 46), h: 46 }
   }
 
@@ -1062,6 +1087,32 @@ export class RelateGraphEngine {
       c.fillStyle = pal.mute
       c.font = `500 11px ${FONT_SANS}`
       c.fillText(nd.type || '', -w / 2 + 32, 13)
+
+      // Classification tag (FDA Data Dashboard OAI/VAI/NAI) on Inspection cards.
+      const cls = nodeClassification(nd)
+      if (cls) {
+        c.font = `500 11px ${FONT_SANS}`
+        const typeW = c.measureText(nd.type || '').width * 1.08
+        c.font = `600 10px ${FONT_SANS}`
+        const tagW = c.measureText(cls).width + 10
+        const tagX = -w / 2 + 32 + typeW + 6
+        const tagColor =
+          cls === 'OAI' ? pal.danger : cls === 'VAI' ? pal.warn : pal.mute
+        c.save()
+        c.globalAlpha = q * 0.16
+        c.fillStyle = tagColor
+        c.beginPath()
+        c.roundRect(tagX, 13 - 10, tagW, 14, 4)
+        c.fill()
+        c.restore()
+        c.strokeStyle = tagColor
+        c.lineWidth = 1
+        c.beginPath()
+        c.roundRect(tagX + 0.5, 13 - 10 + 0.5, tagW - 1, 13, 4)
+        c.stroke()
+        c.fillStyle = tagColor
+        c.fillText(cls, tagX + 5, 13)
+      }
       c.textAlign = 'center'
       c.restore()
     })

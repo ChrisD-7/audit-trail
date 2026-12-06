@@ -107,9 +107,11 @@ GRAPH SCHEMA (RelateDB / Cypher):
 Nodes & key properties:
 - (:Establishment {id, fei, fda_legal_name, fda_city, fda_state, fda_country, fda_verified})
 - (:Firm {key, display_name})
-- (:Inspection {id, cam, fei, firm_name, date_issued_iso, establishment_type, observation_count, total_pages, source_file, escalated_to_warning_letter})
+- (:Inspection {id, cam, fei, firm_name, date_issued_iso, establishment_type, observation_count, total_pages, source_file, escalated_to_warning_letter, classification, classification_full, classification_all, fda_inspection_id, project_area, product_type, fiscal_year, fda_citation_count})
+  // classification is the FDA Data Dashboard inspection outcome: 'OAI' (Official Action Indicated, most serious), 'VAI' (Voluntary Action Indicated) or 'NAI' (No Action Indicated); null when the dashboard has no match. classification_all, project_area and product_type are lists.
 - (:Observation {id, ordinal, number, heading, is_repeat, text, observation_text_gemini, pdf_page, pdf_page_end, printed_page})
-- (:CFRCitation {key})  // lowercase normalized, e.g. '21 cfr 211192', '21 cfr 820100'
+- (:FDACitation {key, cfr, cfr_key, program_area, short_description, long_description, cite_id, cite_id_method, fy_frequency, fy_years, fy_counts})  // official FDA Data Dashboard citation, e.g. cfr '21 CFR 211.192'; fy_years/fy_counts are parallel lists of national citation counts per fiscal year (fy_frequency is the same data as a JSON string)
+- (:CFRCitation {key, source})  // lowercase normalized, e.g. '21 cfr 211192', '21 cfr 820100'
 - (:WarningLetter {id, marcs_id, fei, action_type, issue_date, company_name, fda_legal_name, product_type, issuing_office, subject, source_url, text_preview})
 - (:Recall {id, event_id, fei, recalling_firm, classification, status, center, product_type, initiation_date, classification_date, enforcement_report_date, product_count, reason_for_recall, product_summary, official_ires_url, record_sha256, press_release_count, audit_history_count})
 - (:Inspector {key, canonical_name, titles})
@@ -121,6 +123,8 @@ Relationships:
 - (Establishment)-[:KNOWN_AS]->(Firm)
 - (Inspection)-[:HAS_OBSERVATION]->(Observation)
 - (Observation)-[:CITES]->(CFRCitation)
+- (Observation)-[:OFFICIAL_CITATION {score, method, snapshot}]->(FDACitation)  // method is 'dashboard' (FDA's own inspection-citation record) or 'library_text' (matched by wording)
+- (FDACitation)-[:UNDER]->(CFRCitation)
 - (Inspection)-[:SIGNED_BY]->(Inspector)
 - (Inspection)-[:ISSUED_BY]->(DistrictOffice)
 - (Inspection)-[:ISSUED_TO]->(ReportRecipient)
@@ -137,6 +141,7 @@ Indexes:
 - No APOC procedures exist in RelateDB. Only run read-only MATCH/CALL/RETURN queries.
 
 RULES:
+0. For questions about inspection outcomes, use Inspection.classification ('OAI'/'VAI'/'NAI'). Do not confuse it with Recall.classification ('Class I'/'Class II'/'Class III'). For official FDA citations, join (Observation)-[:OFFICIAL_CITATION]->(FDACitation) and report f.cfr and f.short_description.
 1. Ground every factual claim strictly in rows returned by your tools for FDA regulatory questions.
 2. When citing Form 483 evidence, ALWAYS include FEI, firm/legal name, observation number, and exact PDF page (e.g. p.2) plus `source_file` / `inspection_id` or `marcs_id` when returned.
 3. Keep tool queries compact (LIMIT <= 15) and never return `.embedding` properties.
@@ -271,7 +276,7 @@ def _sanitize_openrouter_error(
         )
     if upstream_status == 402:
         return OpenRouterError(
-            "Model provider credits exhausted for live AI queries. Try one of the 5 preset regulatory questions.",
+            "Model provider credits exhausted for live AI queries. Try one of the preset regulatory questions.",
             status_code=402,
         )
     if upstream_status == 404:
@@ -1386,6 +1391,51 @@ class OpenRouterClient:
             _extract_citations_from_rows(res.rows, evidence, citations)
             evidence_rows = res.rows
 
+        elif preset_id == "oai_escalated_recall":
+            # Deterministic, key-free: OAI inspection -> Warning Letter + Recall chain, with the
+            # official FDA Data Dashboard citations (OFFICIAL_CITATION -> FDACitation) per inspection.
+            cypher = """
+            MATCH (e:Establishment)<-[:AT_ESTABLISHMENT]-(i:Inspection {classification: 'OAI'})-[esc:ESCALATED_TO]->(w:WarningLetter)
+            MATCH (i)-[:RELATED_RECALL]->(rc:Recall)
+            WITH e, i, esc, w, collect(DISTINCT rc)[0] AS rc
+            OPTIONAL MATCH (i)-[:HAS_OBSERVATION]->(o:Observation)-[oc:OFFICIAL_CITATION]->(f:FDACitation)
+            WITH e, i, esc, w, rc, o, f
+            ORDER BY o.ordinal ASC
+            WITH e, i, esc, w, rc,
+                 collect(CASE WHEN f IS NOT NULL THEN {cfr: f.cfr, short_description: f.short_description, observation_number: o.number, pdf_page: o.pdf_page, pdf_page_end: o.pdf_page_end} END) AS official_citations
+            RETURN e.fei AS fei_number,
+                   coalesce(e.fda_legal_name, i.firm_name) AS firm_name,
+                   e.fda_country AS country,
+                   i.id AS inspection_id,
+                   i.cam AS cam,
+                   i.source_file AS source_file,
+                   i.classification AS classification,
+                   esc.days_after_483 AS days_after_483,
+                   w.id AS warning_letter_id,
+                   w.marcs_id AS marcs_id,
+                   rc.id AS recall_id,
+                   rc.classification AS recall_class,
+                   substring(coalesce(rc.reason_for_recall, ''), 0, 160) AS recall_reason,
+                   size(official_citations) AS official_citation_count,
+                   official_citations[0].observation_number AS observation_number,
+                   official_citations[0].pdf_page AS pdf_page,
+                   official_citations[0].pdf_page_end AS pdf_page_end,
+                   official_citations
+            ORDER BY official_citation_count DESC, days_after_483 ASC, firm_name ASC
+            LIMIT 8
+            """
+            res = await relate.query(cypher)
+            executed_queries.append(
+                {
+                    "tool": "run_readonly_cypher",
+                    "cypher": res.executed_cypher,
+                    "elapsed_ms": res.elapsed_ms,
+                    "row_count": len(res.rows),
+                }
+            )
+            _extract_citations_from_rows(res.rows, evidence, citations)
+            evidence_rows = res.rows
+
         elif preset_id == "repeat_offenders":
             q_repeat = """
             MATCH (e:Establishment)<-[:AT_ESTABLISHMENT]-(i:Inspection)
@@ -1543,6 +1593,24 @@ def _format_deterministic_preset_markdown(preset_id: str, rows: list[dict[str, A
                 f"- **{cfr}**: **{r.get('escalated_483s')}** escalated 483s ({r.get('observations')} observations) — "
                 f"e.g. **{r.get('firm_name') or 'Firm'}** (`FEI {r.get('fei_number') or 'N/A'}`, Obs #{r.get('observation_number') or '?'}, "
                 f"PDF p.{r.get('pdf_page') or 1}, WL `CMS:{r.get('marcs_id') or '?'}`)"
+            )
+    elif preset_id == "oai_escalated_recall":
+        lines.append("### OAI Inspections Escalated to a Warning Letter and a Recall\n")
+        for r in rows[:8]:
+            cites = [c for c in (r.get("official_citations") or []) if isinstance(c, dict) and c.get("cfr")]
+            counts: dict[str, int] = {}
+            for c in cites:
+                counts[c["cfr"]] = counts.get(c["cfr"], 0) + 1
+            top = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:4]
+            cfr_text = ", ".join(f"`{cfr}`" + (f" x{n}" if n > 1 else "") for cfr, n in top) or "none matched"
+            recall_id = str(r.get("recall_id") or "")
+            recall_label = recall_id.replace("RECALL:", "event ") if recall_id else "N/A"
+            lines.append(
+                f"- **{r.get('firm_name') or 'Firm'}** (`FEI {r.get('fei_number') or 'N/A'}`, OAI) — "
+                f"Warning Letter `CMS:{r.get('marcs_id') or '?'}` after **{r.get('days_after_483')} days**, "
+                f"{r.get('recall_class') or 'Recall'} ({recall_label}): {make_snippet(r.get('recall_reason'), 110)} "
+                f"Official FDA citations ({r.get('official_citation_count') or 0}): {cfr_text} "
+                f"(Obs #{r.get('observation_number') or '1'}, PDF p.{r.get('pdf_page') or 1})."
             )
     elif preset_id == "repeat_offenders":
         lines.append("### Repeat Offender Establishments & Country Escalation Trends\n")

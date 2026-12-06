@@ -359,7 +359,7 @@ export function ChatWorkspace({
                 <span>Starter Investigations (Cached · Instant)</span>
               </div>
               <div className="grid grid-cols-1 gap-2">
-                {presets.slice(0, 5).map((preset) => (
+                {presets.slice(0, 6).map((preset) => (
                   <button
                     key={preset.id}
                     type="button"

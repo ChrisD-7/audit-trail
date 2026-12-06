@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from pathlib import Path
 from typing import Any, Optional
@@ -145,12 +146,32 @@ async def get_filters_payload(
     LIMIT 8
     """
 
-    res_c, res_pt, res_et, res_feat = await asyncio.gather(
+    q_cls = """
+    MATCH (i:Inspection)
+    WHERE i.classification IS NOT NULL AND trim(i.classification) <> ''
+    RETURN i.classification AS cls, count(DISTINCT i) AS cnt
+    ORDER BY cnt DESC, cls ASC
+    """
+
+    res_c, res_pt, res_et, res_feat, res_cls = await asyncio.gather(
         relate.query(q_countries),
         relate.query(q_pt),
         relate.query(q_est_types),
         relate.query(q_featured),
+        relate.query(q_cls),
     )
+
+    # FDA Data Dashboard inspection classification (OAI/VAI/NAI), in severity order, with live counts.
+    cls_counts = {str(r.get("cls")).upper(): int(r.get("cnt") or 0) for r in res_cls.rows if r.get("cls")}
+    classifications = [
+        {"value": v, "label": lbl, "count": cls_counts[v]}
+        for v, lbl in (
+            ("OAI", "Official Action Indicated"),
+            ("VAI", "Voluntary Action Indicated"),
+            ("NAI", "No Action Indicated"),
+        )
+        if v in cls_counts
+    ]
 
     countries = [r["country"] for r in res_c.rows if r.get("country")]
     if not countries:
@@ -200,11 +221,69 @@ async def get_filters_payload(
     payload = {
         "countries": countries,
         "product_types": product_types,
+        "classifications": classifications,
         "preset_questions": PRESET_QUESTIONS,
         "featured_feis": featured_feis,
     }
     _filters_cache[cache_key] = (now, payload)
     return payload
+
+
+_OFFICIAL_DESC_MAX = 300
+
+
+def _as_list(value: Any) -> list[Any]:
+    """Coerce a nullable scalar/list property into a list of non-empty values."""
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        return [v for v in value if v not in (None, "")]
+    return [value] if value != "" else []
+
+
+def _latest_fy(fy_frequency: Any, fy_years: Any, fy_counts: Any) -> tuple[Optional[int], Optional[int]]:
+    """Return (latest_year, count) from fy_years/fy_counts, else from the JSON fy_frequency string."""
+    years = [y for y in _as_list(fy_years)]
+    counts = [c for c in _as_list(fy_counts)]
+    pairs: list[tuple[int, int]] = []
+    if years and len(years) == len(counts):
+        for y, c in zip(years, counts):
+            try:
+                pairs.append((int(y), int(c)))
+            except (TypeError, ValueError):
+                continue
+    if not pairs and fy_frequency:
+        try:
+            data = json.loads(fy_frequency) if isinstance(fy_frequency, str) else dict(fy_frequency)
+            for y, c in data.items():
+                pairs.append((int(y), int(c)))
+        except (TypeError, ValueError):
+            pairs = []
+    if not pairs:
+        return None, None
+    year, count = max(pairs, key=lambda p: p[0])
+    return year, count
+
+
+def normalize_official_citation(raw: Any) -> Optional[dict[str, Any]]:
+    """Shape an OFFICIAL_CITATION/FDACitation row into the API payload (None when absent)."""
+    if not raw or not isinstance(raw, dict) or not raw.get("cfr"):
+        return None
+    desc = (raw.get("long_description") or "").strip()
+    if len(desc) > _OFFICIAL_DESC_MAX:
+        desc = desc[: _OFFICIAL_DESC_MAX - 1].rstrip() + "\u2026"
+    year, count = _latest_fy(raw.get("fy_frequency"), raw.get("fy_years"), raw.get("fy_counts"))
+    score = raw.get("score")
+    return {
+        "cfr": raw.get("cfr"),
+        "short_description": raw.get("short_description"),
+        "long_description": desc or None,
+        "cite_id": str(raw["cite_id"]) if raw.get("cite_id") not in (None, "") else None,
+        "score": round(float(score), 4) if score is not None else None,
+        "method": raw.get("method"),
+        "fy_latest_year": year,
+        "fy_latest_count": count,
+    }
 
 
 def _pick_escalation(escalations: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
@@ -251,6 +330,7 @@ def _normalize_obs_hit(row: dict[str, Any], evidence: EvidenceResolver) -> dict[
         "country": row.get("fda_country") or loc.get("country"),
         "product_type": infer_product_type(wl_pt, row.get("establishment_type")),
         "issue_date": row.get("issue_date"),
+        "inspection_classification": row.get("inspection_classification"),
         "heading": row.get("heading"),
         "snippet": make_snippet(obs_text),
         "observation_text": obs_text,
@@ -307,6 +387,7 @@ def _normalize_doc_hit(row: dict[str, Any], evidence: EvidenceResolver) -> dict[
         "country": row.get("fda_country") or loc.get("country"),
         "product_type": infer_product_type(wl_pt, row.get("establishment_type")),
         "issue_date": row.get("issue_date"),
+        "inspection_classification": row.get("inspection_classification"),
         "heading": row.get("establishment_type"),
         "snippet": snippet,
         "observation_text": obs_preview or None,
@@ -420,8 +501,11 @@ def _filter_clauses(
     pt_terms: list[str],
     *,
     is_wl: bool = False,
+    classification: Optional[str] = None,
 ) -> str:
     clauses: list[str] = []
+    if classification:
+        clauses.append("toUpper(coalesce(i.classification, '')) = toUpper($classification)")
     if country:
         if is_wl:
             clauses.append("toLower(coalesce(e.fda_country, '')) = toLower($country)")
@@ -447,13 +531,14 @@ def _obs_tail_cypher(
     country: Optional[str],
     pt_terms: list[str],
     escalated_only: bool,
+    classification: Optional[str] = None,
 ) -> str:
     esc_match = (
         "MATCH (i)-[esc:ESCALATED_TO]->(w:WarningLetter)"
         if escalated_only
         else "OPTIONAL MATCH (i)-[esc:ESCALATED_TO]->(w:WarningLetter)"
     )
-    where_clause = _filter_clauses(country, pt_terms, is_wl=False)
+    where_clause = _filter_clauses(country, pt_terms, is_wl=False, classification=classification)
     return f"""
     MATCH (i:Inspection)-[:HAS_OBSERVATION]->(o)
     MATCH (i)-[:AT_ESTABLISHMENT]->(e:Establishment)
@@ -484,6 +569,7 @@ def _obs_tail_cypher(
            e.fda_country AS fda_country,
            i.firm_location AS firm_location,
            i.establishment_type AS establishment_type,
+           i.classification AS inspection_classification,
            i.date_issued_iso AS issue_date,
            i.source_file AS source_file,
            i.source_files AS source_files,
@@ -505,13 +591,14 @@ def _doc_tail_cypher(
     country: Optional[str],
     pt_terms: list[str],
     escalated_only: bool,
+    classification: Optional[str] = None,
 ) -> str:
     esc_match = (
         "MATCH (i)-[esc:ESCALATED_TO]->(w:WarningLetter)"
         if escalated_only
         else "OPTIONAL MATCH (i)-[esc:ESCALATED_TO]->(w:WarningLetter)"
     )
-    where_clause = _filter_clauses(country, pt_terms, is_wl=False)
+    where_clause = _filter_clauses(country, pt_terms, is_wl=False, classification=classification)
     return f"""
     MATCH (i)-[:AT_ESTABLISHMENT]->(e:Establishment)
     {esc_match}
@@ -546,6 +633,7 @@ def _doc_tail_cypher(
            e.fda_country AS fda_country,
            i.firm_location AS firm_location,
            i.establishment_type AS establishment_type,
+           i.classification AS inspection_classification,
            i.date_issued_iso AS issue_date,
            i.source_file AS source_file,
            i.source_files AS source_files,
@@ -568,13 +656,14 @@ def _wl_tail_cypher(
     country: Optional[str],
     pt_terms: list[str],
     escalated_only: bool,
+    classification: Optional[str] = None,
 ) -> str:
     esc_match = (
         "MATCH (i:Inspection)-[esc:ESCALATED_TO]->(w)"
-        if escalated_only
+        if (escalated_only or classification)
         else "OPTIONAL MATCH (i:Inspection)-[esc:ESCALATED_TO]->(w)"
     )
-    where_clause = _filter_clauses(country, pt_terms, is_wl=True)
+    where_clause = _filter_clauses(country, pt_terms, is_wl=True, classification=classification)
     return f"""
     OPTIONAL MATCH (e:Establishment)-[:RECEIVED_WARNING_LETTER]->(w)
     {esc_match}
@@ -749,20 +838,25 @@ async def _search_single_scope(
     product_type: Optional[str],
     escalated_only: bool,
     limit: int,
+    classification: Optional[str] = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     pt_terms = product_type_terms(product_type)
-    has_filters = bool(country or pt_terms or escalated_only)
+    has_filters = bool(country or pt_terms or escalated_only or classification)
     candidate_k = min(400, max(limit * 10, 150)) if has_filters else max(limit * 3, 40)
     common_params: dict[str, Any] = {
         "k": candidate_k,
         "limit": limit,
         "country": country,
         "pt_terms": pt_terms,
+        "classification": classification,
     }
     executed: list[str] = []
 
     # Recalls are not Warning Letter escalations; when escalated_only=True in scope='all', skip recalls cleanly.
     if scope == "recalls" and escalated_only:
+        return [], executed
+    # Classification (OAI/VAI/NAI) is an inspection attribute; recalls carry their own Class I-III.
+    if scope == "recalls" and classification:
         return [], executed
 
     # Empty query: browse featured/recent records matching filters
@@ -770,14 +864,14 @@ async def _search_single_scope(
         if scope == "observations":
             stmt = (
                 "MATCH (o:Observation) WITH o, 1.0 AS score "
-                + _obs_tail_cypher(country, pt_terms, escalated_only)
+                + _obs_tail_cypher(country, pt_terms, escalated_only, classification)
             )
             res = await relate.query(stmt, common_params)
             return [_normalize_obs_hit(r, evidence) for r in res.rows], [res.executed_cypher]
         if scope == "483_docs":
             stmt = (
                 "MATCH (i:Inspection) WITH i, 1.0 AS score "
-                + _doc_tail_cypher(country, pt_terms, escalated_only)
+                + _doc_tail_cypher(country, pt_terms, escalated_only, classification)
             )
             res = await relate.query(stmt, common_params)
             return [_normalize_doc_hit(r, evidence) for r in res.rows], [res.executed_cypher]
@@ -790,7 +884,7 @@ async def _search_single_scope(
             return [_normalize_recall_hit(r) for r in res.rows], [res.executed_cypher]
         stmt = (
             "MATCH (w:WarningLetter) WITH w, 1.0 AS score "
-            + _wl_tail_cypher(country, pt_terms, escalated_only)
+            + _wl_tail_cypher(country, pt_terms, escalated_only, classification)
         )
         res = await relate.query(stmt, common_params)
         return [_normalize_wl_hit(r, evidence) for r in res.rows], [res.executed_cypher]
@@ -803,7 +897,7 @@ async def _search_single_scope(
             stmt = (
                 "CALL db.index.vector.queryNodes('obs_emb', $k, vector($vec, 2048, FLOAT32)) "
                 "YIELD node AS o, score "
-                + _obs_tail_cypher(country, pt_terms, escalated_only)
+                + _obs_tail_cypher(country, pt_terms, escalated_only, classification)
             )
             res = await relate.query(stmt, params)
             executed.append(res.executed_cypher)
@@ -812,7 +906,7 @@ async def _search_single_scope(
             stmt = (
                 "CALL db.index.vector.queryNodes('doc_emb', $k, vector($vec, 2048, FLOAT32)) "
                 "YIELD node AS i, score "
-                + _doc_tail_cypher(country, pt_terms, escalated_only)
+                + _doc_tail_cypher(country, pt_terms, escalated_only, classification)
             )
             res = await relate.query(stmt, params)
             executed.append(res.executed_cypher)
@@ -829,7 +923,7 @@ async def _search_single_scope(
         stmt = (
             "CALL db.index.vector.queryNodes('wl_emb', $k, vector($vec, 2048, FLOAT32)) "
             "YIELD node AS w, score "
-            + _wl_tail_cypher(country, pt_terms, escalated_only)
+            + _wl_tail_cypher(country, pt_terms, escalated_only, classification)
         )
         res = await relate.query(stmt, params)
         executed.append(res.executed_cypher)
@@ -844,7 +938,7 @@ async def _search_single_scope(
         if scope == "observations":
             stmt = (
                 "MATCH (o:Observation) SEARCH o IN (FULLTEXT INDEX obs_text FOR $ft_q LIMIT $ft_cap) SCORE AS score "
-                + _obs_tail_cypher(country, pt_terms, escalated_only)
+                + _obs_tail_cypher(country, pt_terms, escalated_only, classification)
             )
             res = await relate.query(stmt, params)
             executed.append(res.executed_cypher)
@@ -856,7 +950,7 @@ async def _search_single_scope(
                 "MATCH (i:Inspection)-[:HAS_OBSERVATION]->(o) "
                 "WITH i, max(score) AS score "
                 "ORDER BY score DESC LIMIT $k "
-                + _doc_tail_cypher(country, pt_terms, escalated_only)
+                + _doc_tail_cypher(country, pt_terms, escalated_only, classification)
             )
             res = await relate.query(stmt, params)
             executed.append(res.executed_cypher)
@@ -871,7 +965,7 @@ async def _search_single_scope(
             return [_normalize_recall_hit(r) for r in res.rows]
         stmt = (
             "MATCH (w:WarningLetter) SEARCH w IN (FULLTEXT INDEX wl_text FOR $ft_q LIMIT $ft_cap) SCORE AS score "
-            + _wl_tail_cypher(country, pt_terms, escalated_only)
+            + _wl_tail_cypher(country, pt_terms, escalated_only, classification)
         )
         res = await relate.query(stmt, params)
         executed.append(res.executed_cypher)
@@ -920,6 +1014,7 @@ async def execute_search(
     product_type: Optional[str],
     escalated_only: bool,
     limit: int,
+    classification: Optional[str] = None,
 ) -> dict[str, Any]:
     """Execute 3-level hybrid/semantic/fulltext search across RelateDB."""
     t0 = time.perf_counter()
@@ -957,6 +1052,7 @@ async def execute_search(
                 product_type=product_type,
                 escalated_only=escalated_only,
                 limit=per_scope_limit,
+                classification=classification,
             )
             for sc in scopes
         ]
@@ -1019,6 +1115,12 @@ async def get_inspection_detail(
            i.observation_count AS observation_count,
            i.document_type AS document_type,
            i.escalated_to_warning_letter AS escalated_to_warning_letter,
+           i.classification AS classification,
+           i.classification_full AS classification_full,
+           i.classification_all AS classification_all,
+           i.fda_inspection_id AS fda_inspection_id,
+           i.project_area AS project_area,
+           i.product_type AS dashboard_product_type,
            i.source_file AS source_file,
            i.source_files AS source_files,
            e.id AS est_id,
@@ -1057,6 +1159,16 @@ async def get_inspection_detail(
     q_obs = """
     MATCH (i:Inspection {id: $id})-[:HAS_OBSERVATION]->(o:Observation)
     OPTIONAL MATCH (o)-[:CITES]->(c:CFRCitation)
+    WITH o, collect(DISTINCT c.key) AS cfr_keys
+    OPTIONAL MATCH (o)-[oc:OFFICIAL_CITATION]->(f:FDACitation)
+    WITH o, cfr_keys, oc, f
+    ORDER BY oc.score DESC
+    WITH o, cfr_keys, collect(CASE WHEN f IS NOT NULL THEN {
+           cfr: f.cfr, short_description: f.short_description,
+           long_description: f.long_description, cite_id: f.cite_id,
+           score: oc.score, method: oc.method,
+           fy_frequency: f.fy_frequency, fy_years: f.fy_years, fy_counts: f.fy_counts
+         } END)[0] AS official_citation
     RETURN o.id AS id,
            o.ordinal AS ordinal,
            o.number AS number,
@@ -1067,7 +1179,8 @@ async def get_inspection_detail(
            o.pdf_page AS pdf_page,
            o.pdf_page_end AS pdf_page_end,
            o.printed_page AS printed_page,
-           collect(DISTINCT c.key) AS cfr_keys
+           cfr_keys,
+           official_citation
     ORDER BY o.ordinal ASC, o.id ASC
     """
     res_hdr, res_obs = await asyncio.gather(
@@ -1107,6 +1220,7 @@ async def get_inspection_detail(
                 "pdf_page_end": r.get("pdf_page_end"),
                 "printed_page": r.get("printed_page"),
                 "cfr_citations": format_cfr_list(r.get("cfr_keys") or []),
+                "official_citation": normalize_official_citation(r.get("official_citation")),
             }
         )
 
@@ -1144,6 +1258,12 @@ async def get_inspection_detail(
             "observation_count": h.get("observation_count") or len(observations),
             "document_type": h.get("document_type") or "FDA-483",
             "escalated_to_warning_letter": bool(h.get("escalated_to_warning_letter") or wls),
+            "classification": h.get("classification"),
+            "classification_full": h.get("classification_full"),
+            "classification_all": _as_list(h.get("classification_all")),
+            "fda_inspection_id": h.get("fda_inspection_id"),
+            "project_area": _as_list(h.get("project_area")),
+            "dashboard_product_type": _as_list(h.get("dashboard_product_type")),
             "district_office": h.get("district_office"),
             "recipient": h.get("recipient"),
         },
@@ -1549,6 +1669,7 @@ async def get_graph_overview(
            i.id AS insp_id, i.cam AS cam, i.firm_name AS firm_name,
            i.date_issued_iso AS date_issued_iso, i.establishment_type AS establishment_type,
            i.observation_count AS observation_count, i.escalated_to_warning_letter AS escalated_to_warning_letter,
+           i.classification AS insp_classification,
            i.source_file AS source_file, i.source_files AS source_files, i.total_pages AS total_pages,
            w.id AS wl_id, w.marcs_id AS marcs_id, w.action_type AS action_type,
            w.company_name AS wl_company, w.issue_date AS wl_date, w.product_type AS wl_product_type,
@@ -1588,6 +1709,7 @@ async def get_graph_overview(
            i.id AS insp_id, i.cam AS cam, i.firm_name AS firm_name,
            i.date_issued_iso AS date_issued_iso, i.establishment_type AS establishment_type,
            i.observation_count AS observation_count, i.escalated_to_warning_letter AS escalated_to_warning_letter,
+           i.classification AS insp_classification,
            i.source_file AS source_file, i.source_files AS source_files, i.total_pages AS total_pages,
            null AS wl_id, null AS marcs_id, null AS action_type, null AS wl_company,
            null AS wl_date, null AS wl_product_type, null AS issuing_office,
@@ -1725,6 +1847,7 @@ async def get_graph_establishment(
            i.firm_name AS firm_name, i.date_issued_iso AS date_issued_iso,
            i.establishment_type AS establishment_type, i.observation_count AS observation_count,
            i.escalated_to_warning_letter AS escalated_to_warning_letter,
+           i.classification AS insp_classification,
            i.source_file AS source_file, i.source_files AS source_files, i.total_pages AS total_pages,
            w.id AS esc_wl_id, esc.days_after_483 AS days_after_483,
            CASE WHEN w IS NOT NULL THEN {

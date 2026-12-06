@@ -22,6 +22,11 @@ import {
   buildWlPdfUrl,
 } from '../api/client'
 import { toneForLabel } from '../lib/relateGraph'
+import {
+  ClassificationBadge,
+  OfficialCitationChip,
+  normalizeClassification,
+} from './FdaDashboardBadges'
 import type {
   EscalationInfo,
   InspectionDetailResponse,
@@ -313,6 +318,11 @@ export function InspectorPdfPane({
     'Regulatory Evidence'
 
   const fdaVerified = Boolean(establishment?.fda_verified ?? inspection?.fda_verified)
+  const inspectionClassification = normalizeClassification(
+    inspection?.classification ??
+      (target?.nodeType === 'Inspection' ? target?.properties?.classification : null),
+  )
+  const officialCitation = matchedObs?.official_citation ?? null
   const location = [
     establishment?.city ?? (target?.properties?.city as string | undefined),
     establishment?.state ?? (target?.properties?.state as string | undefined),
@@ -547,6 +557,12 @@ export function InspectorPdfPane({
                   <CheckCircle2 className="size-3" aria-hidden="true" />
                   FDA Verified
                 </span>
+              )}
+              {inspectionClassification && !isWarningLetter && !isRecall && (
+                <ClassificationBadge
+                  classification={inspectionClassification}
+                  classificationFull={inspection?.classification_full}
+                />
               )}
             </div>
 
@@ -959,6 +975,20 @@ export function InspectorPdfPane({
                 )
               })}
             </div>
+          </div>
+        )}
+
+        {officialCitation && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--ink-muted)]">
+              Official citation
+            </span>
+            <OfficialCitationChip citation={officialCitation} />
+            {officialCitation.short_description && (
+              <span className="text-[11px] text-[var(--ink-muted)]">
+                {officialCitation.short_description}
+              </span>
+            )}
           </div>
         )}
 

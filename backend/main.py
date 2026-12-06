@@ -69,6 +69,7 @@ class SearchRequest(BaseModel):
     country: Optional[str] = None
     product_type: Optional[str] = None
     escalated_only: bool = False
+    classification: Optional[Literal["OAI", "VAI", "NAI"]] = None
     limit: int = Field(default=20, ge=1, le=50)
 
 
@@ -282,6 +283,7 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
                 product_type=(req.product_type or "").strip() or None,
                 escalated_only=req.escalated_only,
                 limit=req.limit,
+                classification=req.classification,
             )
         except OpenRouterError as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
@@ -509,7 +511,7 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
                 status_code=503,
                 detail=(
                     "OPENROUTER_API_KEY is not configured; live multi-hop AI queries require an API key. "
-                    "You can still run any of the 5 preset regulatory questions or use search & graph views."
+                    "You can still run any of the preset regulatory questions or use search & graph views."
                 ),
             )
 
@@ -524,7 +526,7 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
                 detail=deny_reason
                 or (
                     f"Daily live AI query limit ({cfg.daily_agent_limit}) reached for this IP. "
-                    "Use any of the 5 cached preset questions or retry in 24 hours."
+                    "Use any of the cached preset questions or retry in 24 hours."
                 ),
             )
 
