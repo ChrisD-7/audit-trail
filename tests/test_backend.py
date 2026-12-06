@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import re
@@ -1878,21 +1879,21 @@ async def test_recall_detail_alcoa_and_pdf_endpoint(tmp_path: Path):
 
 
 def test_parse_relate_mode_values_and_invalid_fallback():
-    assert parse_relate_mode(None) == "http"
-    assert parse_relate_mode("") == "http"
+    assert parse_relate_mode(None) == "embedded"
+    assert parse_relate_mode("") == "embedded"
     assert parse_relate_mode("HTTP") == "http"
     assert parse_relate_mode(" Embedded ") == "embedded"
     with pytest.warns(UserWarning, match="RELATE_MODE"):
-        assert parse_relate_mode("bogus") == "http"
+        assert parse_relate_mode("bogus") == "embedded"
 
 
 def test_get_settings_reads_relate_mode(monkeypatch):
     from backend.config import get_settings
 
-    monkeypatch.setenv("RELATE_MODE", "embedded")
-    assert get_settings().relate_mode == "embedded"
-    monkeypatch.delenv("RELATE_MODE", raising=False)
+    monkeypatch.setenv("RELATE_MODE", "http")
     assert get_settings().relate_mode == "http"
+    monkeypatch.delenv("RELATE_MODE", raising=False)
+    assert get_settings().relate_mode == "embedded"
 
 
 async def test_embedded_client_row_shapes_and_errors(tmp_path: Path):
@@ -1949,3 +1950,18 @@ async def test_embedded_client_missing_store_is_503(tmp_path: Path):
         assert await client.ping() == (False, 0.0)
     finally:
         await client.aclose()
+
+
+async def test_embedded_falls_back_to_http_when_store_missing(tmp_path: Path, caplog):
+    pytest.importorskip("relate")
+    cfg = _live_settings()
+    cfg = dataclasses.replace(cfg, relate_mode="embedded", relate_store_path=tmp_path / "missing.rl")
+    app = create_app(cfg)
+    with caplog.at_level("WARNING"):
+        async with app.router.lifespan_context(app):
+            assert app.state.relate_mode_effective == "http"
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                r = await client.get("/api/engine")
+                if r.status_code == 200:  # needs a reachable relate serve; the fallback itself does not
+                    assert r.json()["access_mode"].startswith("http")
+    assert sum("falling back to http" in rec.getMessage() for rec in caplog.records) == 1

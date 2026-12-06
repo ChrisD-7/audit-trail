@@ -72,9 +72,9 @@ class EmbeddedRelateClient:
         self.database = database
         if workers is None:
             try:
-                workers = int(os.environ.get("RELATE_EMBEDDED_WORKERS", "") or 2)
+                workers = int(os.environ.get("RELATE_EMBEDDED_WORKERS", "") or 1)
             except ValueError:
-                workers = 2
+                workers = 1
         self._workers = max(1, workers)
         self._local = threading.local()
         self._pool = ThreadPoolExecutor(max_workers=self._workers, thread_name_prefix="relate-embedded")
@@ -118,6 +118,19 @@ class EmbeddedRelateClient:
             elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 2),
             executed_cypher=stmt,
         )
+
+    def _warm_own(self, barrier: threading.Barrier) -> None:
+        try:
+            barrier.wait(timeout=10)
+        except threading.BrokenBarrierError:
+            pass
+        self._conn()
+
+    async def warmup(self) -> None:
+        """Open one connection on every worker thread now (raises RelateQueryError if the store won't open)."""
+        barrier = threading.Barrier(self._workers)
+        loop = asyncio.get_running_loop()
+        await asyncio.gather(*(loop.run_in_executor(self._pool, self._warm_own, barrier) for _ in range(self._workers)))
 
     async def ping(self) -> tuple[bool, float]:
         try:

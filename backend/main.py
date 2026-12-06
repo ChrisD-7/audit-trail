@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import time
 from contextlib import asynccontextmanager
@@ -58,6 +59,8 @@ from backend.wl_pdf import (
     safe_wl_pdf_filename,
 )
 
+logger = logging.getLogger("uvicorn.error")
+
 
 class SearchRequest(BaseModel):
     query: str = ""
@@ -87,12 +90,24 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         cfg = settings_override or get_settings()
         app.state.settings = cfg
+        app.state.relate_mode_effective = "http"
         if cfg.relate_mode == "embedded":
-            app.state.relate = EmbeddedRelateClient(
-                cfg.relate_store_path or (PROJECT_ROOT / "data" / "fda483_demo.rl"),
-                database=cfg.relate_database,
-            )
-        else:
+            emb = None
+            try:
+                emb = EmbeddedRelateClient(
+                    cfg.relate_store_path or (PROJECT_ROOT / "data" / "fda483_demo.rl"),
+                    database=cfg.relate_database,
+                )
+                await emb.warmup()
+                app.state.relate = emb
+                app.state.relate_mode_effective = "embedded"
+            except Exception as exc:
+                logger.warning(
+                    "RELATE_MODE=embedded unavailable (%s); falling back to http (relate serve)", exc
+                )
+                if emb is not None:
+                    await emb.aclose()
+        if app.state.relate_mode_effective != "embedded":
             app.state.relate = RelateClient(cfg.relate_http_url, database=cfg.relate_database)
         app.state.openrouter = OpenRouterClient(
             api_key=cfg.openrouter_api_key,
@@ -207,7 +222,9 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
             "relate_version": cfg.relate_version,
             "mode": "single file",
             "access_mode": (
-                "embedded (in-process)" if cfg.relate_mode == "embedded" else "http (relate serve)"
+                "embedded (in-process)"
+                if getattr(request.app.state, "relate_mode_effective", cfg.relate_mode) == "embedded"
+                else "http (relate serve)"
             ),
             "store_file": store_file,
             "store_size_mib": store_size,

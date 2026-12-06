@@ -62,7 +62,7 @@ Node counts in the bundled store: Observation 1,169 · Inspector 216 · WarningL
 
 - Single-file store (`data/fda483_demo.rl`)
 - `relate serve --read-only` HTTP Query API v2, which the FastAPI backend calls by default (`POST /db/neo4j/query/v2`)
-- Access: embedded or HTTP. The backend can open the single `.rl` in-process via the Relate Python library (`RELATE_MODE=embedded`) or query `relate serve` over HTTP (`RELATE_MODE=http`, the default). MCP is always served by `relate serve` for external agents.
+- Access: by default the backend opens the single `.rl` in-process with the Relate Python library (`relate-db`, no network hop). `relate serve` runs alongside for MCP and the HTTP API, and `RELATE_MODE=http` switches the app to query it over HTTP. If the library or store can't be opened, the app logs one line and falls back to HTTP automatically.
 - MCP server (streamable HTTP) for external AI agents, from the same process
 - Cypher multi-hop traversals (Establishment → Inspection → Warning Letter / Recall, Observation → CFR citation)
 - 4 HNSW vector indexes, 2048-d cosine: `obs_emb` (Observation), `doc_emb` (Inspection), `wl_emb` (WarningLetter), `recall_emb` (Recall), using `qwen/qwen3-embedding-8b`
@@ -144,7 +144,7 @@ Open <http://127.0.0.1:8484> (or `http://127.0.0.1:$PORT` if you changed `PORT`)
 
 To change ports, set `PORT` (web UI, default `8484`), `RELATE_HTTP_PORT` (default `7481`) and `RELATE_MCP_PORT` (default `8006`) before running the script, for example `PORT=9000 RELATE_HTTP_PORT=7500 RELATE_MCP_PORT=8100 ./scripts/start_demo.sh`.
 
-To switch how the backend reads the store, set `RELATE_MODE`: `http` (default, queries `relate serve`) or `embedded` (opens the `.rl` read-only in-process via the `relate-db` Python package from `requirements.txt`), for example `RELATE_MODE=embedded ./scripts/start_demo.sh`. `relate serve` still starts in both modes so MCP and the HTTP API stay available to external tools.
+By default the backend opens the `.rl` read-only in-process via the `relate-db` Python package from `requirements.txt`, and warms the connection at startup. To query `relate serve` over HTTP instead, run `RELATE_MODE=http ./scripts/start_demo.sh`. `relate serve` starts in both modes so MCP and the HTTP API stay available to external tools. Memory: embedded mode adds roughly 300 MB of RAM to the backend process (set `RELATE_EMBEDDED_WORKERS` to raise connections, default 1).
 
 | Works with no API key | Needs an API key |
 |---|---|
@@ -170,8 +170,8 @@ docker build -t opaque .
 docker run --rm -p 8484:8484 opaque
 # with a key:
 docker run --rm -p 8484:8484 -e OPENROUTER_API_KEY=... opaque
-# open the store in-process instead of over HTTP:
-docker run --rm -p 8484:8484 -e RELATE_MODE=embedded opaque
+# query relate serve over HTTP instead of opening the store in-process (default):
+docker run --rm -p 8484:8484 -e RELATE_MODE=http opaque
 ```
 
 ### Connect an AI agent over MCP

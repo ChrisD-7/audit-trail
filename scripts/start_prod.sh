@@ -75,6 +75,8 @@ RELATE_MCP_PORT="${RELATE_MCP_PORT:-8005}"
 HOST="${HOST:-127.0.0.1}"
 PORT="${PORT:-8483}"
 FDA_MEDIA_URLS_PATH="${FDA_MEDIA_URLS_PATH:-${REPO_ROOT}/data/fda_media_urls.json}"
+# Large production stores stay out of the API process by default; set RELATE_MODE=embedded to opt in.
+export RELATE_MODE="${RELATE_MODE:-http}"
 
 launch_relate_and_api \
     "$REPO_ROOT" \

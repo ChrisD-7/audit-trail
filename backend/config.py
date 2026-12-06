@@ -59,14 +59,14 @@ def _parse_int(raw: Optional[str], default: int, minimum: int = 0) -> int:
 
 
 def parse_relate_mode(raw: Optional[str]) -> str:
-    """Return 'http' (default) or 'embedded'; anything else warns and falls back to 'http'."""
+    """Return 'embedded' (default) or 'http'; anything else warns and falls back to 'embedded'."""
     val = (raw or "").strip().lower()
-    if not val or val == "http":
-        return "http"
-    if val == "embedded":
+    if not val or val == "embedded":
         return "embedded"
-    warnings.warn(f"Invalid RELATE_MODE={raw!r}; expected 'http' or 'embedded'. Falling back to 'http'.", stacklevel=2)
-    return "http"
+    if val == "http":
+        return "http"
+    warnings.warn(f"Invalid RELATE_MODE={raw!r}; expected 'embedded' or 'http'. Falling back to 'embedded'.", stacklevel=2)
+    return "embedded"
 
 
 def _detect_relate_version() -> Optional[str]:
