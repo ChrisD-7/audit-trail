@@ -107,20 +107,61 @@ SHOW INDEXES YIELD name, type, state RETURN name, type, state
 
 All rows should have `state` `ONLINE`.
 
-## After enrichment (classification and official citations)
+## 10. Classification and official citations
 
-> PLACEHOLDER. Available once the enriched demo store ships. Do not run these against a store that lacks the new labels. To check first: `MATCH (n:FDACitation) RETURN count(n)` should succeed and be above 0.
-
-Inspection classification (NAI, VAI or OAI) for escalated 483s:
+The bundled store carries FDA's inspection classification (`Inspection.classification`: `OAI`, `VAI`, `NAI`, or null where no FDA Data Dashboard match exists) and FDA's official citations (`Observation -[:OFFICIAL_CITATION {score, method}]-> FDACitation -[:UNDER]-> CFRCitation`). `method` is `dashboard` (exact dashboard match) or `library_text` (matched by wording to the FDA citation library). Confirm they exist first; the count should be above 0:
 
 ```cypher
-MATCH (i:Inspection)-[esc:ESCALATED_TO]->(w:WarningLetter)
-RETURN i.classification AS classification, count(*) AS escalations ORDER BY escalations DESC
+MATCH (n:FDACitation) RETURN count(n) AS n
 ```
 
-Official FDA citations mapped to the CFR sections they fall under:
+Inspection classification distribution:
+
+```cypher
+MATCH (i:Inspection) RETURN i.classification AS classification, count(*) AS inspections ORDER BY inspections DESC
+```
+
+Classification of escalated 483s:
+
+```cypher
+MATCH (i:Inspection)-[:ESCALATED_TO]->(w:WarningLetter)
+RETURN i.classification AS classification, count(DISTINCT i) AS escalated_483s ORDER BY escalated_483s DESC
+```
+
+OAI inspections that escalated to a Warning Letter, with related recalls (the sixth starter prompt):
+
+```cypher
+MATCH (i:Inspection {classification:'OAI'})-[esc:ESCALATED_TO]->(w:WarningLetter)
+OPTIONAL MATCH (i)-[:RELATED_RECALL]->(r:Recall)
+RETURN i.firm_name AS firm, i.classification AS class, esc.days_after_483 AS days, w.id AS warning_letter, count(DISTINCT r) AS recalls
+ORDER BY recalls DESC, days ASC LIMIT 5
+```
+
+Official citation behind each observation of one inspection (Magellan Diagnostics):
+
+```cypher
+MATCH (i:Inspection {id:'1218996:297035'})-[:HAS_OBSERVATION]->(o:Observation)-[oc:OFFICIAL_CITATION]->(f:FDACitation)
+RETURN o.ordinal AS obs, o.pdf_page AS pdf_page, f.cfr AS cfr, f.cite_id AS cite_id, f.short_description AS description, oc.method AS method
+ORDER BY obs
+```
+
+Official FDA CFR citations most common in 483s that escalated to a Warning Letter:
+
+```cypher
+MATCH (i:Inspection)-[:ESCALATED_TO]->(w:WarningLetter), (i)-[:HAS_OBSERVATION]->(o:Observation)-[:OFFICIAL_CITATION]->(f:FDACitation)
+RETURN f.cfr AS official_cfr, count(DISTINCT i) AS escalated_483s ORDER BY escalated_483s DESC LIMIT 5
+```
+
+Official citations mapped to the CFR nodes they fall under (`UNDER`):
 
 ```cypher
 MATCH (o:Observation)-[:OFFICIAL_CITATION]->(f:FDACitation)-[:UNDER]->(c:CFRCitation)
 RETURN c.key AS cfr, count(DISTINCT o) AS observations ORDER BY observations DESC LIMIT 5
+```
+
+Observation to official citation match quality:
+
+```cypher
+MATCH (:Observation)-[oc:OFFICIAL_CITATION]->(:FDACitation)
+RETURN oc.method AS method, count(*) AS links, round(avg(oc.score), 3) AS avg_score ORDER BY links DESC
 ```

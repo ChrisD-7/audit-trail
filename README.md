@@ -1,6 +1,6 @@
 # Opaque
 
-Ask how an FDA inspection finding became a Warning Letter and a Recall — and land on the exact PDF page that proves it.
+Ask how an FDA inspection finding became a Warning Letter and a Recall, see FDA's own classification (OAI, VAI or NAI) and official citation for it, and land on the exact PDF page that proves it.
 
 ![Opaque: chat answer with the RelateGraph canvas](docs/screenshots/01-chat-graph.png)
 
@@ -10,53 +10,60 @@ Built on Relate (single-file graph store) · MIT
 
 **Who:** pharma and biotech quality and regulatory teams, auditors, consultants, and investors doing diligence on a manufacturer.
 
-**Problem:** FDA Form 483s, Warning Letters and Recalls live in separate FDA systems and scanned PDFs. Following "this observation → this Warning Letter 489 days later → this recall" by hand takes hours. Opaque loads all three record types into one connected graph, so a question becomes a multi-hop traversal and every answer links back to the source page.
+**Problem:** FDA Form 483s, Warning Letters and Recalls live in separate FDA systems and scanned PDFs. Following "this observation → this Warning Letter 489 days later → this recall" by hand takes hours, and FDA's own classification and official citation for the inspection sit in yet another place. Opaque loads all of it into one connected graph, so a question becomes a multi-hop traversal and every answer links back to the source page.
 
 **Relationships that matter:**
 
 | Relationship | Why it matters |
 |---|---|
 | `Inspection -[:AT_ESTABLISHMENT]-> Establishment -[:KNOWN_AS]-> Firm` | Resolves an FDA Establishment Identifier (FEI) to the firm names it has used |
-| `Inspection -[:HAS_OBSERVATION]-> Observation -[:CITES]-> CFRCitation` | Which 21 CFR sections inspectors cite, and where |
+| `Inspection -[:HAS_OBSERVATION]-> Observation -[:CITES]-> CFRCitation` | CFR references printed on the form itself (rare; most 483s omit them) |
 | `Inspection -[:ESCALATED_TO {days_after_483}]-> WarningLetter` | How fast, and whether, a 483 became a Warning Letter |
 | `Establishment -[:RECEIVED_WARNING_LETTER]-> WarningLetter` | All Warning Letters for a site, escalated or not |
 | `Establishment -[:HAD_RECALL]-> Recall`, `Inspection -[:RELATED_RECALL]-> Recall` | Recalls tied to a site, and recalls close in time to an inspection |
+| `Observation -[:OFFICIAL_CITATION {score, method}]-> FDACitation -[:UNDER]-> CFRCitation` | FDA's own citation (CFR section, short description, cite ID, national frequency) for each observation, matched from public FDA data, and the CFR section it falls under |
+| `Inspection.classification` (`OAI`, `VAI`, `NAI`) | FDA's inspection outcome, so you can ask which Official Action Indicated inspections escalated to a Warning Letter and a Recall |
 | `Inspection -[:SIGNED_BY]-> Inspector`, `-[:ISSUED_BY]-> DistrictOffice`, `-[:ISSUED_TO]-> ReportRecipient` | Who signed, which district office, who received it |
 | `pdf_page`, `pdf_page_end` on `Observation` | Page-level provenance, so the Inspector opens `file.pdf#page=N` |
 
-**Example questions** (these are the built-in starter prompts):
+**Example questions** (the built-in starter prompts, six in all; three are shown here):
 
 - Which FDA-verified establishments escalated fastest from Form 483 to a Warning Letter, and what were their Observation #1 findings and exact PDF pages?
 - Which 21 CFR citations appear most frequently in Form 483s that escalated to Warning Letters, with example observations and PDF page numbers?
 - Which establishments have multiple Form 483 inspections or multiple Warning Letters, and which countries have the most escalations?
+- Which OAI inspections escalated to a Warning Letter and a Recall, and which CFRs did FDA cite?
 
 | | |
 |---|---|
 | ![Inspector opens the PDF page](docs/screenshots/02-inspector-pdf.png) | ![Search over Recalls](docs/screenshots/03-search-recalls.png) |
-| Inspector: record details plus the Form 483 PDF | Search: fulltext (and semantic, with a key) per record type |
+| Inspector: OAI badge, official FDA citation chip and the Form 483 PDF | Search: fulltext (and semantic, with a key) per record type |
 
 ## How it uses Relate
 
 - **Mode:** single file
-- **Why this mode:** the whole graph ships as one portable `.rl` file inside the repo, so judges clone it and query the same data we do. It is always opened read-only (by `relate serve --read-only`, or in-process by the backend), so the demo cannot be corrupted. At about 40 MiB it holds the graph, 4 HNSW vector indexes and 3 fulltext indexes. It is easy to inspect with the `relate` CLI, and the same file is served over the HTTP Query API v2 and over MCP.
-- **What the graph models:** Form 483 inspections, their observations and CFR citations, the establishments (FEI) and firms behind them, and the Warning Letters and Recalls those establishments later received, with page-level PDF provenance.
+- **Why this mode:** the whole graph ships as one portable `.rl` file inside the repo, so judges clone it and query the same data we do. It is always opened read-only (by `relate serve --read-only`, or in-process by the backend), so the demo cannot be corrupted. At about 86 MiB it holds the graph, 4 HNSW vector indexes and 3 fulltext indexes. It is easy to inspect with the `relate` CLI, and the same file is served over the HTTP Query API v2 and over MCP.
+- **What the graph models:** Form 483 inspections, their observations and CFR citations, the establishments (FEI) and firms behind them, and the Warning Letters and Recalls those establishments later received, with page-level PDF provenance. It also holds FDA's inspection classification (OAI, VAI, NAI) and official citations from the FDA Data Dashboard.
 
 ```mermaid
 graph LR
-  Inspection -->|AT_ESTABLISHMENT 140| Establishment
-  Establishment -->|KNOWN_AS 196| Firm
-  Inspection -->|HAS_OBSERVATION 1169| Observation
+  Inspection -->|AT_ESTABLISHMENT 280| Establishment
+  Establishment -->|KNOWN_AS 367| Firm
+  Inspection -->|HAS_OBSERVATION 2482| Observation
   Observation -->|CITES 39| CFRCitation
-  Inspection -->|SIGNED_BY 286| Inspector
-  Inspection -->|ISSUED_BY 140| DistrictOffice
-  Inspection -->|ISSUED_TO 140| ReportRecipient
-  Inspection -->|ESCALATED_TO 144| WarningLetter
-  Establishment -->|RECEIVED_WARNING_LETTER 191| WarningLetter
-  Establishment -->|HAD_RECALL 120| Recall
-  Inspection -->|RELATED_RECALL 18| Recall
+  Observation -->|OFFICIAL_CITATION 1892| FDACitation
+  FDACitation -->|UNDER 774| CFRCitation
+  Inspection -->|SIGNED_BY 590| Inspector
+  Inspection -->|ISSUED_BY 280| DistrictOffice
+  Inspection -->|ISSUED_TO 280| ReportRecipient
+  Inspection -->|ESCALATED_TO 286| WarningLetter
+  Establishment -->|RECEIVED_WARNING_LETTER 331| WarningLetter
+  Establishment -->|HAD_RECALL 461| Recall
+  Inspection -->|RELATED_RECALL 290| Recall
 ```
 
-Node counts in the bundled store: Observation 1,169 · Inspector 216 · WarningLetter 193 · Firm 188 · Establishment 177 · Inspection 140 · ReportRecipient 137 · Recall 120 · DistrictOffice 34 · CFRCitation 29 (2,403 nodes, 2,583 relationships, 18/18 indexes online).
+`Inspection` nodes carry a `classification` property (`OAI`, `VAI` or `NAI`; `null` where no dashboard match was found).
+
+Node counts in the bundled store: Observation 2,482 · FDACitation 774 · Recall 454 · Inspector 389 · Firm 356 · WarningLetter 334 · CFRCitation 329 · Establishment 303 · Inspection 280 · ReportRecipient 269 · DistrictOffice 41 (6,011 nodes, 8,352 relationships, 22/22 indexes online). Inspection classification: OAI 254 · VAI 5 · NAI 2 · none 19. Of the 1,892 `OFFICIAL_CITATION` links, 1,324 come from the FDA Data Dashboard and 568 from matching observation wording to the FDA citation library.
 
 ### Relate capabilities used
 
@@ -64,7 +71,7 @@ Node counts in the bundled store: Observation 1,169 · Inspector 216 · WarningL
 - `relate serve --read-only` HTTP Query API v2 (`POST /db/neo4j/query/v2`), used by the backend when `RELATE_MODE=http` or if embedded access falls back, and always available to external tools
 - Access: by default the backend opens the single `.rl` in-process with the Relate Python library (`relate-db`, no network hop). `relate serve` runs alongside for MCP and the HTTP API, and `RELATE_MODE=http` switches the app to query it over HTTP. If the library or store can't be opened, the app logs one line and falls back to HTTP automatically.
 - MCP server (streamable HTTP) for external AI agents, from the same process
-- Cypher multi-hop traversals (Establishment → Inspection → Warning Letter / Recall, Observation → CFR citation)
+- Cypher multi-hop traversals (Establishment → Inspection → Warning Letter / Recall, Observation → official FDA citation → CFR section)
 - 4 HNSW vector indexes, 2048-d cosine: `obs_emb` (Observation), `doc_emb` (Inspection), `wl_emb` (WarningLetter), `recall_emb` (Recall), using `qwen/qwen3-embedding-8b`
 - 3 fulltext indexes: `obs_text`, `wl_text`, `recall_text`
 - Hybrid retrieval: vector and fulltext hits fused by reciprocal rank fusion
@@ -106,13 +113,17 @@ relate query --database data/fda483_demo.rl --read-only \
 relate query --database data/fda483_demo.rl --read-only \
   "MATCH (e:Establishment)<-[:AT_ESTABLISHMENT]-(i:Inspection)-[esc:ESCALATED_TO]->(w:WarningLetter) WHERE esc.days_after_483 >= 0 RETURN coalesce(e.fda_legal_name, i.firm_name) AS firm, esc.days_after_483 AS days, w.id AS warning_letter ORDER BY days ASC LIMIT 5"
 
-# Most-cited CFR sections in escalated 483s
-relate query --database data/fda483_demo.rl --read-only \
-  "MATCH (c:CFRCitation)<-[:CITES]-(o:Observation)<-[:HAS_OBSERVATION]-(i:Inspection)-[:ESCALATED_TO]->(w:WarningLetter) RETURN c.key AS cfr, count(DISTINCT i) AS escalated_483s ORDER BY escalated_483s DESC LIMIT 5"
-
 # Establishments with the most recalls
 relate query --database data/fda483_demo.rl --read-only \
   "MATCH (e:Establishment)-[:HAD_RECALL]->(r:Recall) RETURN e.id AS fei, count(r) AS recalls ORDER BY recalls DESC LIMIT 5"
+
+# OAI inspections -> Warning Letter -> related Recalls
+relate query --database data/fda483_demo.rl --read-only \
+  "MATCH (i:Inspection {classification:'OAI'})-[esc:ESCALATED_TO]->(w:WarningLetter) OPTIONAL MATCH (i)-[:RELATED_RECALL]->(r:Recall) RETURN i.firm_name AS firm, i.classification AS class, esc.days_after_483 AS days, w.id AS warning_letter, count(DISTINCT r) AS recalls ORDER BY recalls DESC, days ASC LIMIT 5"
+
+# Official FDA CFR citations most common in 483s that escalated to a Warning Letter
+relate query --database data/fda483_demo.rl --read-only \
+  "MATCH (i:Inspection)-[:ESCALATED_TO]->(w:WarningLetter), (i)-[:HAS_OBSERVATION]->(o:Observation)-[:OFFICIAL_CITATION]->(f:FDACitation) RETURN f.cfr AS official_cfr, count(DISTINCT i) AS escalated_483s ORDER BY escalated_483s DESC LIMIT 5"
 
 # Vector and fulltext indexes
 relate query --database data/fda483_demo.rl --read-only \
@@ -150,7 +161,7 @@ By default the backend opens the `.rl` read-only in-process via the `relate-db` 
 |---|---|
 | Fulltext search across Observations, Form 483s, Warning Letters and Recalls | Semantic (vector) search, hybrid ranking |
 | RelateGraph canvas, FEI expansion, Inspector, PDF viewer with page jumps | Live multi-hop chat agent (free-form questions) |
-| The 5 starter prompts (cached answers) | Follow-up questions in a chat thread |
+| The 6 starter prompts (cached answers) | Follow-up questions in a chat thread |
 | Relate engine popover, MCP server | |
 
 ### Let your coding agent set it up
@@ -216,7 +227,7 @@ python -m pytest tests/ -q          # unit and live-store tests; needs the demo 
 
 The live tests read `RELATE_HTTP_URL` (default `http://127.0.0.1:7481`, the demo's default Relate HTTP port); set it if you changed `RELATE_HTTP_PORT`, for example `RELATE_HTTP_URL=http://127.0.0.1:7500 python -m pytest tests/ -q`.
 
-Browser E2E audit (22 checks; needs `python -m pip install playwright && python -m playwright install chromium`, which downloads a browser, ~150 MB):
+Browser E2E audit (24 checks; needs `python -m pip install playwright && python -m playwright install chromium`, which downloads a browser, ~150 MB):
 
 ```bash
 OPAQUE_URL=http://127.0.0.1:8484/ python tests/e2e_ui_audit.py
@@ -230,22 +241,22 @@ OPAQUE_URL=http://127.0.0.1:8484/ python tests/e2e_ui_audit.py
 
 | Path | What |
 |---|---|
-| `data/fda483_demo.rl` | The persistent Relate store (single file, about 40 MiB): 2,403 nodes, 2,583 relationships, 4 vector and 3 fulltext indexes |
-| `data/sample_pdfs/` | 15 public FDA Form 483 PDFs (about 22 MiB), opened by the Inspector at the cited page |
+| `data/fda483_demo.rl` | The persistent Relate store (single file, about 86 MiB): 280 inspections, 6,011 nodes, 8,352 relationships, 22 indexes (4 vector, 3 fulltext) |
+| `data/sample_pdfs/` | 32 public FDA Form 483 PDFs (about 40 MiB), opened by the Inspector at the cited page |
 | `data/fda_media_urls.json` | Links back to fda.gov for PDFs that are not bundled |
 
-The store is a subset of a larger private store. Every document in it is a public FDA record.
+The bundled store is a curated subset of public FDA records; the full dataset and the data pipeline are not included. Every document in it is a public FDA record.
 
 ## Disclosures
 
-- **Prior work:** The public FDA documents in the bundled store were OCR'd and structured, and a first version of the inspection graph schema was designed, with the author's own earlier private data pipeline before the contest period. That pipeline is not part of this repository or this submission. Built during the contest period (Nov 11 – Dec 11, 2026): the port of the graph to Relate and its extension with Warning Letters, Recalls, page-level PDF provenance and vector/fulltext indexes; the bundled `.rl` store; and everything in this repository (backend, frontend, chat agent, tests).
+- **Prior work:** The public FDA documents in the bundled store were OCR'd and structured, and a first version of the inspection graph schema was designed, with the author's own earlier private data pipeline before the contest period. That pipeline is not part of this repository or this submission. Built during the contest period (Nov 11 – Dec 11, 2026): the port of the graph to Relate and its extension with Warning Letters, Recalls, FDA inspection classification and official citations, page-level PDF provenance and vector/fulltext indexes; the bundled `.rl` store; and everything in this repository (backend, frontend, chat agent, tests).
 - **AI tools used to build it:** Developed with Claude Code (Anthropic) as an AI coding assistant.
 - **AI models at runtime (via OpenRouter, key supplied by the user):**
   - Chat agent: `deepseek/deepseek-v4.1-flash-1017:floor`, locked; requests to use another model are rejected.
   - Embeddings: `qwen/qwen3-embedding-8b`, 2048-d.
   - Guardrails: prompt-injection pre-filter, 600-character prompt cap, FDA-domain scope lock, read-only Cypher validator (writes are rejected before they reach Relate), and the rate limits above. Chat history lives in the browser tab only; nothing is stored server-side.
 - **Third-party software:** Relate (Apache-2.0). Python: FastAPI, Uvicorn, httpx, Pydantic, python-dotenv, pytest, ReportLab; Playwright for the optional E2E script. Frontend: React, react-markdown, remark-gfm, Motion, lucide-react, Tailwind CSS, Vite, TypeScript, clsx, tailwind-merge, border-beam, thinking-orbs. See the package manifests (`requirements.txt`, `frontend/package.json`) for versions and licenses.
-- **Data:** public U.S. FDA records only; no private data.
+- **Data:** public U.S. FDA records only; no private data. Inspection classification (OAI, VAI, NAI) and official citations come from public FDA Data Dashboard exports (Inspections, Inspections Citations) and the FDA citation library FY2006–FY2025, matched to our observations by FEI and inspection date, and by wording with a match score.
 - **Trademarks:** Not affiliated with or endorsed by Neo4j. Relate is a trademark of Neo4j, Inc.
 - **License:** [MIT](LICENSE).
 

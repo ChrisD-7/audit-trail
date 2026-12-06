@@ -14,7 +14,7 @@ Run all commands from the repo root (the folder with `README.md` and `scripts/`)
 
 | Need | Read |
 |------|------|
-| Ready Cypher queries (CLI and MCP), including the post-enrichment placeholders | [queries](references/queries.md) |
+| Ready Cypher queries (CLI and MCP), including FDA classification and official citations | [queries](references/queries.md) |
 | Something failed (ports, PATH, npm, fallback log line, proxy, playwright) | [troubleshooting](references/troubleshooting.md) |
 
 ## 1. Prerequisites
@@ -77,7 +77,30 @@ curl -s --noproxy '*' -X POST $B/api/agent/query -H 'Content-Type: application/j
   -d '{"question":"Which FDA-verified establishments escalated fastest from Form 483 to a Warning Letter, and what were their Observation #1 findings and exact PDF pages?"}' | head -c 400
 ```
 
-The other four presets are in `frontend/src/lib/presets.ts`. A question that is not a preset returns `503` without a key; that is expected.
+The other five presets are in `frontend/src/lib/presets.ts`. A question that is not a preset returns `503` without a key; that is expected.
+
+Sixth preset, key-free (OAI inspections that escalated to a Warning Letter and a Recall, with official CFR citations). Expect `"cached":true`, a non-empty `answer` and `graph`:
+
+```bash
+curl -s --noproxy '*' -X POST $B/api/agent/query -H 'Content-Type: application/json' \
+  -d '{"question":"Which OAI inspections escalated to a Warning Letter and a Recall, and which CFRs did FDA cite?"}' | head -c 400
+```
+
+FDA classification and official citations. `/api/filters` must list the classifications (`OAI`, `VAI`, `NAI`, each with a `count`); an OAI inspection from the classification search filter must return `classification` and at least one observation with `official_citation` (fields `cfr`, `short_description`, `cite_id`, `score`, `method`):
+
+```bash
+curl -s --noproxy '*' $B/api/filters | python3 -c "import sys,json; print(json.load(sys.stdin)['classifications'])"
+ID=$(curl -s --noproxy '*' -X POST $B/api/search -H 'Content-Type: application/json' \
+  -d '{"query":"sterile","scope":"483_docs","mode":"fulltext","limit":1,"classification":"OAI"}' \
+  | python3 -c "import sys,json; print(json.load(sys.stdin)['results'][0]['inspection_id'])")
+echo "$ID"
+curl -s --noproxy '*' "$B/api/inspection/$ID" | python3 -c "
+import sys,json
+d=json.load(sys.stdin)
+print(d['inspection']['classification'], d['inspection']['classification_full'])
+o=[x for x in d['observations'] if x.get('official_citation')]
+print(len(o), 'observations with official_citation'); print(o[0]['official_citation'])"
+```
 
 Bundled PDF (expect `200 application/pdf`; list stems with `ls data/sample_pdfs`):
 
@@ -99,7 +122,7 @@ Tests (live tests read `RELATE_HTTP_URL`; point it at your Relate HTTP port). Ex
 RELATE_HTTP_URL=http://127.0.0.1:7481 python -m pytest tests/ -q
 ```
 
-Optional browser E2E (22 checks; downloads Chromium, about 150 MB; skip if offline):
+Optional browser E2E (24 checks; downloads Chromium, about 150 MB; skip if offline):
 
 ```bash
 python -m pip install playwright && python -m playwright install chromium
