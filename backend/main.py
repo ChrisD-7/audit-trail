@@ -175,6 +175,8 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
             "embedding_dims": cfg.embedding_dims,
             "mcp_url": cfg.relate_mcp_url,
             "sample_pdf_count": evidence.pdf_count,
+            # True when an OpenRouter key is loaded (live chat + semantic search); never exposes the key.
+            "live_ai_enabled": bool(cfg.openrouter_api_key),
         }
 
     @app.get("/api/engine")

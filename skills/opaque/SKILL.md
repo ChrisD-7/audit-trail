@@ -1,7 +1,7 @@
 ---
 name: opaque
-description: Install, run, open and verify Opaque (FDA 483 → Warning Letter → Recall graph on Relate) for judging or evaluation; use when asked to set up, run, open, test or explore this repository.
-version: 1.0.0
+description: Onboard a user end to end (ask about an OpenRouter key, set it up safely), install, run, open and verify Opaque (FDA 483 → Warning Letter → Recall graph on Relate) for judging or evaluation; use when asked to set up, run, open, test or explore this repository.
+version: 1.1.0
 ---
 
 # Opaque
@@ -10,28 +10,74 @@ Opaque loads FDA Form 483 inspections, Warning Letters and Recalls into one Rela
 
 Run all commands from the repo root (the folder with `README.md` and `scripts/`). Examples use the default ports: web 8484, Relate HTTP 7481, MCP 8006.
 
-## 0. Quick start (do this first)
+## 0. Onboarding (do this first: you handle everything, the user only answers questions)
 
-Five steps from a fresh clone to the app open in a browser. No API key needed.
+### 0.1 Ask the user what they want (one message, then wait)
+
+Ask exactly this, in plain words:
+
+> I will set up Opaque for you. Two quick choices:
+> 1. **Live AI chat?** Free-form questions and semantic search need an **OpenRouter API key** (models: `deepseek/deepseek-v4.1-flash-1017:floor` for chat, `qwen/qwen3-embedding-8b` for embeddings; a few cents for a judging session). Without a key you still get search, the graph, PDFs, the 6 starter questions and the Relate engine view. **Key or no key?**
+> 2. **If key:** how do you want to give it? (a) you paste it into `.env` yourself — most private, I prepare the file; (b) it is already in your environment as `OPENROUTER_API_KEY`; (c) paste it here and I write it to `.env` (it will then be visible in this chat log — use a dedicated key with a spending limit, and delete it after judging).
+> 3. **Many test questions?** By default live chat allows 4 questions a minute and 5 a day per user. Say if you want a higher daily limit for your own testing.
+
+Rules for keys: never print, echo, log or commit a key; never search the machine for one; never put it in a URL or a command-line argument that other users could see in `ps`; only write it to `.env` (gitignored) with mode 600.
+
+### 0.2 Install and start (always)
 
 ```bash
-# 1. Tools: Relate CLI, Python 3.11+, Node 20+ (Node only builds the UI once)
+# Tools: Relate CLI, Python 3.11+, Node 20+ (Node only builds the UI once)
 command -v relate >/dev/null || { curl -sSfL https://relatedb.ai/install.sh | bash; export PATH="$HOME/.local/bin:$PATH"; }
-# 2. Install
 python3 -m venv .venv && . .venv/bin/activate && python -m pip install -q -r requirements.txt
-# 3. Start (background); use PORT / RELATE_HTTP_PORT / RELATE_MCP_PORT if 8484 / 7481 / 8006 are busy
+```
+
+### 0.3 Set up the key (only if the user wants live chat)
+
+```bash
+umask 077; [ -f .env ] || cp .env.example .env; chmod 600 .env
+```
+- **(a) User edits the file:** tell them: "Open `.env` in this folder and replace `your_openrouter_key_here` on the `OPENROUTER_API_KEY=` line with your key, save, and tell me 'done'." Wait for "done".
+- **(b) Already in the environment:** check presence without printing it: `[ -n "${OPENROUTER_API_KEY:-}" ] && echo "key present (${#OPENROUTER_API_KEY} chars)"`. The start script uses it directly; no file needed.
+- **(c) User pasted it:** write it without echoing it to the terminal output, e.g. with Python: `python - <<'EOF'` that reads `.env`, replaces the `OPENROUTER_API_KEY=` line with the key, and writes the file back (mode 600). Do not repeat the key in your reply.
+- **Higher daily limit (if asked):** set `DAILY_AGENT_LIMIT=<n>` in `.env` (the app's per-user cap); keep `.env` out of git.
+
+Validate the key with OpenRouter's free key-info endpoint (prints only status and spend, never the key):
+```bash
+python - <<'EOF'
+import os, re, json, urllib.request, pathlib
+key = os.environ.get("OPENROUTER_API_KEY", "")
+if not key and pathlib.Path(".env").exists():
+    m = re.search(r"^OPENROUTER_API_KEY=(.*)$", pathlib.Path(".env").read_text(), re.M)
+    key = (m.group(1).strip().strip('"\'') if m else "")
+if not key or key == "your_openrouter_key_here":
+    print("NO KEY SET"); raise SystemExit(1)
+req = urllib.request.Request("https://openrouter.ai/api/v1/key", headers={"Authorization": f"Bearer {key}"})
+try:
+    d = json.load(urllib.request.urlopen(req, timeout=15)).get("data", {})
+    print("KEY OK · usage:", d.get("usage"), "· limit:", d.get("limit"))
+except Exception as e:
+    print("KEY REJECTED:", getattr(e, "code", e))
+EOF
+```
+If it says `KEY REJECTED` or `NO KEY SET`, tell the user plainly and offer to continue without a key.
+
+### 0.4 Start, wait, open
+
+```bash
+# use PORT / RELATE_HTTP_PORT / RELATE_MCP_PORT if 8484 / 7481 / 8006 are busy
 ./scripts/start_demo.sh > /tmp/opaque.log 2>&1 &
-# 4. Wait until ready (first start builds the UI, up to ~1 minute)
 for i in $(seq 1 90); do curl -s --noproxy '*' http://127.0.0.1:8484/api/health | grep -q '"status":"ok"' && break; sleep 2; done
-# 5. Open the app
+curl -s --noproxy '*' http://127.0.0.1:8484/api/health | python -c "import sys,json; d=json.load(sys.stdin); print('ready:', d['status'], '| live AI chat:', d.get('live_ai_enabled'))"
 URL=http://127.0.0.1:8484
 (xdg-open "$URL" || open "$URL" || cmd.exe /c start "$URL") >/dev/null 2>&1 || echo "Open $URL in your browser"
 ```
+- If the user wanted live chat, `live AI chat` must be `True`. If it is `False`, the key was not picked up: check `grep 'OpenRouter Key' /tmp/opaque.log` (shows only "configured" or "not set"), fix, and restart (stop by PID, section 6).
+- Optional proof that chat works (costs a fraction of a cent): `curl -s --noproxy '*' -X POST http://127.0.0.1:8484/api/agent/query -H 'Content-Type: application/json' -d '{"question":"How many OAI inspections escalated to a Warning Letter?"}'` → an `answer` and a `graph` with nodes.
+- Headless or remote machine: give the URL (or forward the port); if Playwright is installed, save a screenshot: `python -c "from playwright.sync_api import sync_playwright as p; b=p().start().chromium.launch(); pg=b.new_page(viewport={'width':1440,'height':900}); pg.goto('http://127.0.0.1:8484'); pg.wait_for_timeout(2000); pg.screenshot(path='opaque.png')"`.
 
-Tell the user: "Opaque is running at http://127.0.0.1:8484. Try a starter prompt, click a graph node to open the Inspector at the exact PDF page, and open the **Relate** button (top right) for the engine and MCP config."
-On a headless or remote machine there is no browser: give the URL (or forward the port) and, if Playwright is installed, save a screenshot as proof: `python -c "from playwright.sync_api import sync_playwright as p; b=p().start().chromium.launch(); pg=b.new_page(viewport={'width':1440,'height':900}); pg.goto('http://127.0.0.1:8484'); pg.wait_for_timeout(2000); pg.screenshot(path='opaque.png')"`.
+### 0.5 Tell the user (then stop talking about setup)
 
-Then run the full checks in sections 2–3 if you are asked to verify, and stop the demo when done (section 6).
+"Opaque is running at http://127.0.0.1:8484 (live AI chat: on/off). Try a starter question, click a graph node to open the Inspector at the exact PDF page, and press **Relate** (top right) for the engine view and the MCP config for your own agent." When they are done, stop the demo by PID (section 6). Run the full checks in sections 2–3 only if asked to verify.
 
 ## Selection guidance
 
@@ -170,7 +216,7 @@ To see the UI, open `http://127.0.0.1:8484` (starter prompts, Search, graph canv
 ## 5. Optional API key (live chat and semantic search)
 
 - Provider: OpenRouter. Chat model (locked): `deepseek/deepseek-v4.1-flash-1017:floor`. Embeddings: `qwen/qwen3-embedding-8b` (2048-d).
-- Put the key in `.env` (`cp .env.example .env`, then set `OPENROUTER_API_KEY=`) or `export OPENROUTER_API_KEY=...`, then restart the script. `.env` is gitignored.
+- Set it up with the onboarding flow in section 0.3 (user edits `.env`, environment variable, or pasted key written to `.env` with mode 600), validate it with the key-info check, restart, and confirm `live_ai_enabled: true` in `/api/health`. `.env` is gitignored.
 - It unlocks free-form chat questions, follow-ups, and semantic or hybrid search. Chat is rate limited per IP (see `.env.example`).
 - Never print, log, echo or commit the key. Ask the user to supply it; do not search the machine for one.
 

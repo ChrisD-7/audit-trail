@@ -920,6 +920,8 @@ async def test_live_health_models_filters_and_pdf_streaming(tmp_path: Path):
             assert h["counts"]["observations"] > 0
             assert h["embedding_model"] == EMBEDDING_MODEL
             assert h["embedding_dims"] == EMBEDDING_DIMS
+            assert h["live_ai_enabled"] is bool(cfg.openrouter_api_key)
+            assert "sk-or-" not in r_h.text
 
             r_e = await client.get("/api/engine")
             assert r_e.status_code == 200
