@@ -356,6 +356,8 @@ export interface GraphPayload {
   nodes: RawGraphNode[]
   edges?: RawGraphEdge[]
   relationships?: RawGraphEdge[]
+  /** Optional: mode "examples" marks a sample subgraph drawn for an aggregate answer. */
+  meta?: { mode?: string; reason?: string; template?: string } | null
 }
 
 export interface GraphResponse {

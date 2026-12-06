@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import threading
 import time
@@ -216,7 +217,10 @@ class AgentResponseCache:
     """Bounded in-memory + optional disk-backed response cache keyed by question/model/db."""
 
     def __init__(self, cache_path: Optional[Path] = None, max_entries: int = 256) -> None:
-        self.cache_path = cache_path or (Path(tempfile.gettempdir()) / "fda483_relate_agent_cache.json")
+        env_path = os.environ.get("RELATE_AGENT_CACHE_PATH")
+        self.cache_path = cache_path or (
+            Path(env_path) if env_path else Path(tempfile.gettempdir()) / "fda483_relate_agent_cache.json"
+        )
         self.max_entries = max_entries
         self._lock = threading.Lock()
         self._entries: dict[str, dict[str, Any]] = {}

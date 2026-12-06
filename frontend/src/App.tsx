@@ -731,6 +731,7 @@ export function App() {
           edges: turn.graphEdges,
           isOverride: false,
           isPendingQuery: false,
+          isExamples: turn.response?.graph?.meta?.mode === 'examples',
           statusMessage: null as string | null,
         }
       }
@@ -1033,6 +1034,15 @@ export function App() {
               <span className="text-[11px] font-mono text-[var(--ink-muted)] tabular-nums truncate">
                 ({activeGraph.nodes.length} nodes · {activeGraph.edges.length} edges)
               </span>
+              {'isExamples' in activeGraph && activeGraph.isExamples && (
+                <span
+                  data-testid="graph-examples-caption"
+                  className="text-[11px] text-[var(--ink-muted)] italic truncate"
+                  title="This graph shows example records behind the aggregate numbers in the answer."
+                >
+                  Example subgraph for an aggregate answer
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-2 text-[11px] font-mono text-[var(--ink-muted)] shrink-0">

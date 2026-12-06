@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Optional
 
 from backend.evidence import (
@@ -789,3 +790,164 @@ async def hydrate_agent_graph(
                 gb.add_rel(insp_nid, rr_nid, "ISSUED_TO")
 
     return gb.as_chat_graph(), res.elapsed_ms
+
+
+# ---------------------------------------------------------------------------
+# Aggregate-answer fallback: deterministic "exemplar" subgraph
+# ---------------------------------------------------------------------------
+
+KNOWN_LABELS = (
+    "Inspection",
+    "Observation",
+    "WarningLetter",
+    "Recall",
+    "Establishment",
+    "FDACitation",
+    "CFRCitation",
+)
+KNOWN_RELS = (
+    "ESCALATED_TO",
+    "HAD_RECALL",
+    "RELATED_RECALL",
+    "RECEIVED_WARNING_LETTER",
+    "OFFICIAL_CITATION",
+)
+_TOKEN_RE = re.compile(r"[:|]\s*`?([A-Za-z_][A-Za-z0-9_]*)`?")
+_STRING_RE = re.compile(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"")
+
+# Each template returns identifier columns only; hydrate_agent_graph then builds
+# the graph with the normal builder methods.
+EXEMPLAR_TEMPLATES: dict[str, str] = {
+    "wl_recall": """
+        MATCH (e:Establishment)-[:RECEIVED_WARNING_LETTER]->(w:WarningLetter)
+        MATCH (e)-[:HAD_RECALL]->(rc:Recall)
+        OPTIONAL MATCH (i:Inspection)-[:ESCALATED_TO]->(w)
+        WITH e, w, rc, i,
+             CASE WHEN i IS NULL THEN 1 ELSE 0 END AS no_escalation
+        ORDER BY no_escalation ASC, rc.initiation_date DESC
+        WITH e, collect({wl: w, insp: i, rc: rc})[0] AS pick
+        RETURN e.fei AS fei_number,
+               coalesce(e.fda_legal_name, pick.wl.company_name) AS firm_name,
+               pick.insp.id AS inspection_id,
+               pick.wl.id AS warning_letter_id,
+               pick.wl.marcs_id AS marcs_id,
+               pick.rc.id AS recall_id
+        LIMIT 6
+    """,
+    "insp_recall": """
+        MATCH (rc:Recall)
+        OPTIONAL MATCH (i:Inspection)-[rel:RELATED_RECALL]->(rc)
+        WITH rc, i, rel,
+             CASE WHEN i IS NULL THEN 1 ELSE 0 END AS no_link
+        ORDER BY no_link ASC, rc.initiation_date DESC
+        OPTIONAL MATCH (e:Establishment)-[:HAD_RECALL]->(rc)
+        RETURN coalesce(e.fei, rc.fei) AS fei_number,
+               coalesce(e.fda_legal_name, rc.recalling_firm) AS firm_name,
+               i.id AS inspection_id,
+               rc.id AS recall_id
+        LIMIT 6
+    """,
+    "escalations": """
+        MATCH (e:Establishment)<-[:AT_ESTABLISHMENT]-(i:Inspection)-[esc:ESCALATED_TO]->(w:WarningLetter)
+        WHERE esc.days_after_483 >= 0
+        RETURN e.fei AS fei_number,
+               coalesce(e.fda_legal_name, i.firm_name) AS firm_name,
+               i.id AS inspection_id,
+               w.id AS warning_letter_id,
+               w.marcs_id AS marcs_id,
+               esc.days_after_483 AS days_after_483
+        ORDER BY days_after_483 ASC, firm_name ASC
+        LIMIT 6
+    """,
+    "cfr": """
+        MATCH (:Inspection)-[:HAS_OBSERVATION]->(:Observation)-[:CITES]->(c:CFRCitation)
+        WITH c, count(*) AS n
+        ORDER BY n DESC
+        LIMIT 3
+        MATCH (i:Inspection)-[:HAS_OBSERVATION]->(o:Observation)-[:CITES]->(c)
+        WITH c, n, i, o
+        ORDER BY i.date_issued_iso DESC
+        WITH c, n, collect({insp: i, obs: o})[0..2] AS ex
+        UNWIND ex AS x
+        RETURN x.insp.fei AS fei_number,
+               x.insp.firm_name AS firm_name,
+               x.insp.id AS inspection_id,
+               x.obs.number AS observation_number,
+               x.obs.pdf_page AS pdf_page,
+               x.obs.pdf_page_end AS pdf_page_end,
+               c.key AS cfr_key
+        LIMIT 6
+    """,
+    "classification": """
+        MATCH (e:Establishment)<-[:AT_ESTABLISHMENT]-(i:Inspection)
+        WHERE i.classification = $classification
+        RETURN e.fei AS fei_number,
+               coalesce(e.fda_legal_name, i.firm_name) AS firm_name,
+               i.id AS inspection_id
+        ORDER BY i.date_issued_iso DESC
+        LIMIT 6
+    """,
+}
+
+
+def detect_cypher_labels(queries: list[str]) -> tuple[set[str], set[str]]:
+    """Return (node labels, relationship types) from the known sets touched by executed Cypher."""
+    labels: set[str] = set()
+    rels: set[str] = set()
+    for q in queries:
+        stripped = _STRING_RE.sub("''", q or "")
+        for tok in _TOKEN_RE.findall(stripped):
+            if tok in KNOWN_LABELS:
+                labels.add(tok)
+            elif tok in KNOWN_RELS:
+                rels.add(tok)
+    return labels, rels
+
+
+def select_exemplar_template(
+    queries: list[str],
+) -> tuple[str, str, dict[str, Any]]:
+    """Pick (template_id, cypher, params) for an aggregate answer from executed Cypher."""
+    labels, rels = detect_cypher_labels(queries)
+    has_wl = "WarningLetter" in labels or "RECEIVED_WARNING_LETTER" in rels or "ESCALATED_TO" in rels
+    has_rc = "Recall" in labels or bool(rels & {"HAD_RECALL", "RELATED_RECALL"})
+    has_insp = "Inspection" in labels or "ESCALATED_TO" in rels or "RELATED_RECALL" in rels
+    has_cfr = bool(labels & {"Observation", "FDACitation", "CFRCitation"}) or "OFFICIAL_CITATION" in rels
+    joined = " ".join(queries)
+    if has_wl and has_rc:
+        return "wl_recall", EXEMPLAR_TEMPLATES["wl_recall"], {}
+    if has_rc:
+        return "insp_recall", EXEMPLAR_TEMPLATES["insp_recall"], {}
+    if has_wl and has_insp:
+        return "escalations", EXEMPLAR_TEMPLATES["escalations"], {}
+    if has_cfr:
+        return "cfr", EXEMPLAR_TEMPLATES["cfr"], {}
+    if has_insp and not has_wl:
+        m = re.search(r"['\"](OAI|VAI|NAI)['\"]", joined)
+        if m:
+            return "classification", EXEMPLAR_TEMPLATES["classification"], {"classification": m.group(1)}
+    return "escalations", EXEMPLAR_TEMPLATES["escalations"], {}
+
+
+def graph_has_entities(graph: Optional[dict[str, Any]]) -> bool:
+    return bool(graph and graph.get("nodes"))
+
+
+async def fetch_exemplar_rows(
+    relate: RelateClient, executed_queries: list[dict[str, Any]]
+) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
+    """Run ONE read-only exemplar query; return (template_id, rows, executed-query record)."""
+    texts = [str(q.get("cypher") or "") for q in executed_queries]
+    template_id, cypher, params = select_exemplar_template(texts)
+    res = await relate.query(cypher, params, readonly=True)
+    record = {
+        "tool": "exemplar_fallback",
+        "cypher": res.executed_cypher,
+        "elapsed_ms": res.elapsed_ms,
+        "row_count": len(res.rows),
+    }
+    return template_id, rows_or_empty(res.rows), record
+
+
+def rows_or_empty(rows: Any) -> list[dict[str, Any]]:
+    return [r for r in (rows or []) if isinstance(r, dict)]

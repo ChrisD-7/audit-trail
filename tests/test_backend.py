@@ -2238,3 +2238,173 @@ async def test_oai_escalated_recall_preset_is_deterministic_and_key_free(tmp_pat
             assert any(c.get("inspection_id") == "3011707930:297504" for c in out["citations"])
     await relate_mock.aclose()
     assert any("OFFICIAL_CITATION" in s for s in statements)
+
+
+# ---------------------------------------------------------------------------
+# Aggregate-answer exemplar graph fallback
+# ---------------------------------------------------------------------------
+
+AGG_CYPHER = (
+    "MATCH (e:Establishment)-[:RECEIVED_WARNING_LETTER]->(w:WarningLetter) "
+    "OPTIONAL MATCH (e)-[:HAD_RECALL]->(rc:Recall) WITH w, count(DISTINCT rc) AS recalls "
+    "RETURN count(w) AS warning_letters_total, sum(CASE WHEN recalls > 0 THEN 1 ELSE 0 END) AS wl_with_recall"
+)
+
+
+def _rows_response(fields: list[str], rows: list[list[Any]]) -> httpx.Response:
+    return httpx.Response(
+        200, json={"data": {"fields": fields, "values": rows}, "timings": {"elapsed_ms": 1.0}}
+    )
+
+
+def _exemplar_relate_handler(seen: list[str]):
+    hyd_fields = [
+        "src", "est_id", "fei", "fda_legal_name", "fda_country", "fda_verified", "insp_id", "cam",
+        "firm_name", "date_issued_iso", "establishment_type", "observation_count",
+        "escalated_to_warning_letter", "insp_classification", "source_file", "source_files", "total_pages",
+        "wl_id", "marcs_id", "action_type", "wl_company", "wl_date", "wl_product_type", "issuing_office",
+        "wl_subject", "wl_url", "wl_text_preview", "wl_has_local_text", "days_after_483", "insp_key",
+        "inspector_name", "off_id", "off_city", "off_state", "obs_id", "obs_number", "obs_heading",
+        "obs_text", "is_repeat", "pdf_page", "pdf_page_end", "printed_page", "cfr_keys",
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        stmt = json.loads(request.content.decode("utf-8")).get("statement", "")
+        seen.append(stmt)
+        if "no_escalation" in stmt:  # wl_recall exemplar template
+            return _rows_response(
+                ["fei_number", "firm_name", "inspection_id", "warning_letter_id", "marcs_id", "recall_id"],
+                [["1234567", "Acme Pharma", "1234567:111", "CMS:900", "900", "RECALL:77"]],
+            )
+        if "UNION ALL" in stmt and "src" in stmt:
+            row = {k: None for k in hyd_fields}
+            row.update(
+                src="insp", est_id="FEI:1234567", fei="1234567", fda_legal_name="Acme Pharma",
+                insp_id="1234567:111", cam="111", firm_name="Acme Pharma", date_issued_iso="2024-01-02",
+                total_pages=4, wl_id="CMS:900", marcs_id="900", action_type="Warning Letter",
+                wl_company="Acme Pharma", wl_date="2024-03-01", days_after_483=59, cfr_keys=[],
+            )
+            return _rows_response(hyd_fields, [[row[k] for k in hyd_fields]])
+        if "MATCH (rc:Recall)" in stmt:
+            f = ["kind", "id", "event_id", "fei", "est_id", "fda_legal_name", "recalling_firm", "classification",
+                 "status", "center", "product_type", "initiation_date", "product_count", "reason_for_recall",
+                 "official_ires_url", "record_sha256", "linked_insp_id", "days_from_483",
+                 "recipient_key", "recipient_name", "recipient_title"]
+            row = {k: None for k in f}
+            row.update(kind="recall", id="RECALL:77", event_id="77", fei="1234567", est_id="FEI:1234567",
+                       fda_legal_name="Acme Pharma", classification="Class II", linked_insp_id="1234567:111",
+                       days_from_483=120)
+            return _rows_response(f, [[row[k] for k in f]])
+        return _rows_response(["x"], [])
+
+    return handler
+
+
+def test_detect_labels_and_template_selection():
+    from backend.graph_builder import detect_cypher_labels, select_exemplar_template
+
+    labels, rels = detect_cypher_labels([AGG_CYPHER])
+    assert labels == {"Establishment", "WarningLetter", "Recall"}
+    assert rels == {"RECEIVED_WARNING_LETTER", "HAD_RECALL"}
+    # String literals must not count as labels.
+    assert detect_cypher_labels(["MATCH (n) WHERE n.x = ':Recall' RETURN count(n)"])[0] == set()
+
+    assert select_exemplar_template([AGG_CYPHER])[0] == "wl_recall"
+    assert select_exemplar_template(["MATCH (i:Inspection)-[:RELATED_RECALL]->(r:Recall) RETURN count(r)"])[0] == "insp_recall"
+    assert select_exemplar_template(["MATCH (i:Inspection)-[:ESCALATED_TO]->(w:WarningLetter) RETURN count(w)"])[0] == "escalations"
+    assert select_exemplar_template(["MATCH (o:Observation)-[:CITES]->(c:CFRCitation) RETURN c.key, count(*)"])[0] == "cfr"
+    assert select_exemplar_template(["MATCH (o)-[:OFFICIAL_CITATION]->(f:FDACitation) RETURN count(f)"])[0] == "cfr"
+    tid, _, params = select_exemplar_template(["MATCH (i:Inspection) WHERE i.classification = 'OAI' RETURN count(i)"])
+    assert (tid, params) == ("classification", {"classification": "OAI"})
+    assert select_exemplar_template(["RETURN 1"])[0] == "escalations"
+
+
+async def test_aggregate_only_trace_gets_example_graph_and_citations(tmp_path: Path):
+    from backend.openrouter_client import ensure_example_graph
+
+    seen: list[str] = []
+    relate = RelateClient(
+        "http://relate.local",
+        client=httpx.AsyncClient(transport=httpx.MockTransport(_exemplar_relate_handler(seen))),
+    )
+    resolver = EvidenceResolver(tmp_path, tmp_path / "none.json")
+    payload: dict[str, Any] = {
+        "answer": "196 of 331.",
+        "executed_queries": [{"tool": "run_readonly_cypher", "cypher": AGG_CYPHER, "elapsed_ms": 1.0, "row_count": 1}],
+        "citations": [],
+        "graph": {"nodes": [], "edges": []},
+        "relate_ms": 1.0,
+    }
+    assert await ensure_example_graph(payload, relate, resolver) is True
+    types = {n["type"] for n in payload["graph"]["nodes"]}
+    assert {"Establishment", "Inspection", "WarningLetter", "Recall"} <= types
+    assert payload["graph"]["edges"]
+    assert payload["graph"]["meta"]["mode"] == "examples"
+    assert payload["graph"]["meta"]["template"] == "wl_recall"
+    assert len(payload["graph"]["nodes"]) <= 24
+    # Citations derived from exemplar rows
+    cit = payload["citations"]
+    assert cit and cit[0]["inspection_id"] == "1234567:111" and cit[0]["warning_letter_id"] == "CMS:900"
+    # Exemplar query is recorded, read-only
+    assert payload["executed_queries"][-1]["tool"] == "exemplar_fallback"
+    # Exactly one exemplar query ran
+    assert sum("no_escalation" in s for s in seen) == 1
+    # Non-empty graph is left alone
+    seen.clear()
+    assert await ensure_example_graph(payload, relate, resolver) is False
+    assert seen == []
+    await relate.aclose()
+
+
+async def test_exemplar_fallback_failure_or_no_rows_keeps_payload(tmp_path: Path):
+    from backend.openrouter_client import ensure_example_graph
+
+    def empty(request: httpx.Request) -> httpx.Response:
+        return _rows_response(["x"], [])
+
+    relate = RelateClient("http://relate.local", client=httpx.AsyncClient(transport=httpx.MockTransport(empty)))
+    resolver = EvidenceResolver(tmp_path, tmp_path / "none.json")
+    payload = {"executed_queries": [{"cypher": AGG_CYPHER}], "citations": [], "graph": {"nodes": [], "edges": []}}
+    assert await ensure_example_graph(payload, relate, resolver) is False
+    assert payload["graph"] == {"nodes": [], "edges": []}
+    await relate.aclose()
+
+
+async def test_cached_empty_graph_is_recomputed_and_recached(tmp_path: Path):
+    from backend.rate_limit import AgentResponseCache
+
+    seen: list[str] = []
+    cfg = dataclasses.replace(_live_settings(), openrouter_api_key="", pdf_dir=tmp_path)
+    app = create_app(cfg)
+    question = "How many warning letters turn into requals"
+    async with app.router.lifespan_context(app):
+        app.state.relate = RelateClient(
+            "http://relate.local",
+            client=httpx.AsyncClient(transport=httpx.MockTransport(_exemplar_relate_handler(seen))),
+        )
+        cache = AgentResponseCache(cache_path=tmp_path / "cache.json")
+        app.state.agent_cache = cache
+
+        key = cache.make_key(question, cfg.default_agent_model, "fp")
+        cache.set(
+            key,
+            {
+                "answer": "196 of 331.",
+                "model": cfg.default_agent_model,
+                "executed_queries": [{"tool": "run_readonly_cypher", "cypher": AGG_CYPHER, "elapsed_ms": 1, "row_count": 1}],
+                "citations": [],
+                "graph": {"nodes": [], "edges": []},
+            },
+        )
+        app.state.db_fp_cache = (10**12, "fp")  # fresh cache entry => fingerprint "fp"
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as ac:
+            r = await ac.post("/api/agent/query", json={"question": question})
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["cached"] is True
+        assert len(body["graph"]["nodes"]) > 0
+        assert body["graph"]["meta"]["mode"] == "examples"
+        assert body["citations"]
+        # Recomputed graph was persisted for the next request.
+        assert len(cache.get(key)["graph"]["nodes"]) > 0

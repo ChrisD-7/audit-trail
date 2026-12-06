@@ -14,7 +14,11 @@ import httpx
 
 from backend.config import EMBEDDING_DIMS, EMBEDDING_MODEL, LOCKED_AGENT_MODEL
 from backend.evidence import EvidenceResolver, format_cfr_list, make_snippet
-from backend.graph_builder import hydrate_agent_graph
+from backend.graph_builder import (
+    fetch_exemplar_rows,
+    graph_has_entities,
+    hydrate_agent_graph,
+)
 from backend.relate_client import (
     ReadOnlyCypherError,
     RelateClient,
@@ -145,6 +149,7 @@ RULES:
 1. Ground every factual claim strictly in rows returned by your tools for FDA regulatory questions.
 2. When citing Form 483 evidence, ALWAYS include FEI, firm/legal name, observation number, and exact PDF page (e.g. p.2) plus `source_file` / `inspection_id` or `marcs_id` when returned.
 3. Keep tool queries compact (LIMIT <= 15) and never return `.embedding` properties.
+3a. When you answer with counts or aggregates, also run one more query that returns up to 8 example rows WITH identifiers (inspection id, fei, warning letter id, recall id, observation id and pdf_page). The UI uses these rows to draw the graph and the evidence links.
 4. Present a crisp, structured markdown summary with specific evidence and page citations. NEVER output raw `<｜DSML｜calls>`, `<tool_call>`, or XML tool markup in your final answer.
 
 WRITING STANDARD (ASD-STE100 SIMPLIFIED TECHNICAL ENGLISH — MANDATORY):
@@ -545,6 +550,65 @@ def _extract_citations_from_rows(
                 "marcs_id": str(marcs) if marcs else None,
                 "source_url": r.get("source_url") or r.get("wl_url"),
             }
+
+
+EXAMPLE_GRAPH_META = {"mode": "examples", "reason": "aggregate answer"}
+
+
+async def ensure_example_graph(
+    payload: dict[str, Any],
+    relate: RelateClient,
+    evidence: EvidenceResolver,
+    *,
+    on_event: Optional[EventCallback] = None,
+    max_nodes: int = 24,
+) -> bool:
+    """Aggregate-only answers hydrate no graph. Run ONE exemplar query and fill graph + citations.
+
+    Mutates `payload` in place (graph, graph.meta, citations, executed_queries). Returns True
+    when the payload changed. Never raises: failures leave the payload as it was.
+    """
+    graph = payload.get("graph")
+    if graph_has_entities(graph):
+        return False
+    prior = [
+        q for q in (payload.get("executed_queries") or []) if q.get("tool") != "exemplar_fallback"
+    ]
+    try:
+        template_id, rows, record = await fetch_exemplar_rows(relate, prior)
+    except Exception:
+        return False
+    if not rows:
+        return False
+    sink: dict[tuple[str, str, str], dict[str, Any]] = {}
+    _extract_citations_from_rows(rows, evidence, sink)
+    citations = list(payload.get("citations") or [])
+    seen = {
+        (str(c.get("inspection_id") or ""), str(c.get("observation_number") or ""), str(c.get("warning_letter_id") or ""))
+        for c in citations
+    }
+    for key, cit in sink.items():
+        if key not in seen:
+            citations.append(cit)
+    citations = citations[:20]
+    try:
+        new_graph, graph_ms = await hydrate_agent_graph(
+            relate, evidence, list(sink.values()), extra_rows=rows, max_nodes=max_nodes
+        )
+    except Exception:
+        return False
+    if not graph_has_entities(new_graph):
+        return False
+    new_graph["meta"] = {**EXAMPLE_GRAPH_META, "template": template_id}
+    payload["graph"] = new_graph
+    payload["citations"] = citations
+    payload["executed_queries"] = prior + [record]
+    payload["relate_ms"] = round(
+        float(payload.get("relate_ms") or 0.0) + float(record["elapsed_ms"] or 0.0) + graph_ms, 2
+    )
+    if on_event is not None:
+        await _emit_new_queries(on_event, payload["executed_queries"], len(prior), max(1, len(prior)))
+    return True
 
 
 def _compact_rows_for_llm(rows: list[dict[str, Any]], max_rows: int = 20) -> list[dict[str, Any]]:
@@ -1284,17 +1348,20 @@ class OpenRouterClient:
         relate_ms = round(
             sum(float(q.get("elapsed_ms") or 0.0) for q in executed_queries) + graph_ms, 2
         )
-        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        return {
+        result = {
             "answer": answer_text,
             "model": model,
             "cached": False,
-            "elapsed_ms": elapsed_ms,
+            "elapsed_ms": 0.0,
             "relate_ms": relate_ms,
             "executed_queries": executed_queries,
             "citations": citation_list,
             "graph": graph_payload,
         }
+        if used_tools and executed_queries:
+            await ensure_example_graph(result, relate, evidence, on_event=on_event)
+        result["elapsed_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
+        return result
 
     async def run_preset(
         self,

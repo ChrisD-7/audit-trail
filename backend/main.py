@@ -22,6 +22,7 @@ from backend.evidence import EvidenceResolver
 from backend.openrouter_client import (
     CURATED_MODELS,
     EventCallback,
+    ensure_example_graph,
     GuardrailViolationError,
     OpenRouterClient,
     OpenRouterError,
@@ -452,7 +453,13 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
         )
         db_fp = await _db_fingerprint(request)
 
-        async def _replay_cached(payload: dict[str, Any], rem_quota: int) -> dict[str, Any]:
+        async def _replay_cached(
+            payload: dict[str, Any], rem_quota: int, key: str = ""
+        ) -> dict[str, Any]:
+            # Older cache entries may hold an empty graph (aggregate-only answers): recompute it.
+            if not (payload.get("graph") or {}).get("nodes") and payload.get("executed_queries"):
+                if await ensure_example_graph(payload, relate, evidence) and key:
+                    cache.set(key, payload)
             if on_event is not None:
                 await on_event(
                     "status",
@@ -481,7 +488,7 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
                 cache_key = cache.make_key(preset["question"], model, db_fp)
                 cached_payload = cache.get(cache_key)
                 if cached_payload is not None:
-                    return await _replay_cached(cached_payload, limiter.remaining(client_ip))
+                    return await _replay_cached(cached_payload, limiter.remaining(client_ip), cache_key)
                 try:
                     result = await openrouter.run_preset(
                         preset["id"],
@@ -501,7 +508,7 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
             cache_key = cache.make_key(question, model, db_fp)
             cached_payload = cache.get(cache_key)
             if cached_payload is not None:
-                return await _replay_cached(cached_payload, limiter.remaining(client_ip))
+                return await _replay_cached(cached_payload, limiter.remaining(client_ip), cache_key)
         else:
             cache_key = ""
 
