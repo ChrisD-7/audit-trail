@@ -61,7 +61,7 @@ Node counts in the bundled store: Observation 1,169 · Inspector 216 · WarningL
 ### Relate capabilities used
 
 - Single-file store (`data/fda483_demo.rl`)
-- `relate serve --read-only` HTTP Query API v2, which the FastAPI backend calls by default (`POST /db/neo4j/query/v2`)
+- `relate serve --read-only` HTTP Query API v2 (`POST /db/neo4j/query/v2`), used by the backend when `RELATE_MODE=http` or if embedded access falls back, and always available to external tools
 - Access: by default the backend opens the single `.rl` in-process with the Relate Python library (`relate-db`, no network hop). `relate serve` runs alongside for MCP and the HTTP API, and `RELATE_MODE=http` switches the app to query it over HTTP. If the library or store can't be opened, the app logs one line and falls back to HTTP automatically.
 - MCP server (streamable HTTP) for external AI agents, from the same process
 - Cypher multi-hop traversals (Establishment → Inspection → Warning Letter / Recall, Observation → CFR citation)
@@ -170,7 +170,7 @@ docker build -t opaque .
 docker run --rm -p 8484:8484 opaque
 # with a key:
 docker run --rm -p 8484:8484 -e OPENROUTER_API_KEY=... opaque
-# query relate serve over HTTP instead of opening the store in-process (default):
+# default is in-process; set RELATE_MODE=http to query relate serve over HTTP instead:
 docker run --rm -p 8484:8484 -e RELATE_MODE=http opaque
 ```
 
