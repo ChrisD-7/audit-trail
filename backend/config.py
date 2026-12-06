@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -57,6 +58,17 @@ def _parse_int(raw: Optional[str], default: int, minimum: int = 0) -> int:
         return default
 
 
+def parse_relate_mode(raw: Optional[str]) -> str:
+    """Return 'http' (default) or 'embedded'; anything else warns and falls back to 'http'."""
+    val = (raw or "").strip().lower()
+    if not val or val == "http":
+        return "http"
+    if val == "embedded":
+        return "embedded"
+    warnings.warn(f"Invalid RELATE_MODE={raw!r}; expected 'http' or 'embedded'. Falling back to 'http'.", stacklevel=2)
+    return "http"
+
+
 def _detect_relate_version() -> Optional[str]:
     """Return e.g. '1.0.1' from `relate --version`, or None if the binary is unavailable."""
     explicit = os.environ.get("RELATE_VERSION", "").strip()
@@ -100,6 +112,7 @@ class Settings:
     embedding_dims: int = EMBEDDING_DIMS
     relate_store_path: Optional[Path] = None
     relate_version: Optional[str] = None
+    relate_mode: str = "http"
 
     @property
     def relate_query_url(self) -> str:
@@ -140,4 +153,5 @@ def get_settings() -> Settings:
             os.environ.get("RELATE_DB_PATH") or os.environ.get("RELATE_STORE_PATH")
         ),
         relate_version=_detect_relate_version(),
+        relate_mode=parse_relate_mode(os.environ.get("RELATE_MODE")),
     )

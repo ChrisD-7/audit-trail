@@ -17,7 +17,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from backend.config import EMBEDDING_DIMS, EMBEDDING_MODEL, LOCKED_AGENT_MODEL, Settings
+from backend.config import EMBEDDING_DIMS, EMBEDDING_MODEL, LOCKED_AGENT_MODEL, Settings, parse_relate_mode
 from backend.evidence import (
     EvidenceResolver,
     compute_reconciliation_status,
@@ -36,6 +36,7 @@ from backend.rate_limit import (
 from backend.relate_client import (
     ReadOnlyCypherError,
     RelateClient,
+    RelateQueryError,
     sanitize_fulltext_query,
     validate_readonly_cypher,
 )
@@ -897,6 +898,7 @@ def _live_settings() -> Settings:
         openrouter_base_url="https://openrouter.ai/api/v1",
         port=int(os.environ.get("PORT", "8484")),
         relate_store_path=Path(os.environ.get("RELATE_DB_PATH", str(PROJECT_ROOT / "data" / "fda483_demo.rl"))),
+        relate_mode=parse_relate_mode(os.environ.get("RELATE_MODE")),
         daily_agent_limit=20,
         default_agent_model="deepseek/deepseek-v4.1-flash-1017:floor",
         wl_json_dir=Path(v).resolve() if (v := os.environ.get("WL_JSON_DIR", "").strip()) else None,
@@ -1868,3 +1870,82 @@ async def test_recall_detail_alcoa_and_pdf_endpoint(tmp_path: Path):
 
             r_404 = await client.get("/api/recall/RECALL:999999999")
             assert r_404.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# RELATE_MODE (http | embedded)
+# ---------------------------------------------------------------------------
+
+
+def test_parse_relate_mode_values_and_invalid_fallback():
+    assert parse_relate_mode(None) == "http"
+    assert parse_relate_mode("") == "http"
+    assert parse_relate_mode("HTTP") == "http"
+    assert parse_relate_mode(" Embedded ") == "embedded"
+    with pytest.warns(UserWarning, match="RELATE_MODE"):
+        assert parse_relate_mode("bogus") == "http"
+
+
+def test_get_settings_reads_relate_mode(monkeypatch):
+    from backend.config import get_settings
+
+    monkeypatch.setenv("RELATE_MODE", "embedded")
+    assert get_settings().relate_mode == "embedded"
+    monkeypatch.delenv("RELATE_MODE", raising=False)
+    assert get_settings().relate_mode == "http"
+
+
+async def test_embedded_client_row_shapes_and_errors(tmp_path: Path):
+    relate = pytest.importorskip("relate")
+    from backend.relate_embedded import EmbeddedRelateClient
+
+    store = tmp_path / "tiny.rl"
+    conn = relate.connect(str(store))
+    conn.execute(
+        "CREATE (a:Doc {id: 'a', n: 3, f: 1.5, tags: ['x', 'y'], d: date('2024-01-02')})"
+        "-[:LINKS {w: 2}]->(b:Doc {id: 'b', n: 4})"
+    )
+    conn.close()
+
+    client = EmbeddedRelateClient(store)
+    try:
+        res = await client.query(
+            "MATCH (a:Doc {id: $id})-[r:LINKS]->(b) "
+            "RETURN a.id AS id, a.n AS n, a.f AS f, a.tags AS tags, a.d AS d, a AS node, r AS rel, "
+            "{k: b.id} AS m, vector([1, 2], 2, FLOAT32) AS v",
+            {"id": "a"},
+        )
+        assert [list(r) for r in res.rows] == [["id", "n", "f", "tags", "d", "node", "rel", "m", "v"]]
+        row = res.rows[0]
+        assert row["id"] == "a" and row["n"] == 3 and isinstance(row["n"], int)
+        assert row["f"] == 1.5 and row["tags"] == ["x", "y"] and row["d"] == "2024-01-02"
+        assert row["node"]["labels"] == ["Doc"] and row["node"]["properties"]["id"] == "a"
+        assert row["rel"]["type"] == "LINKS" and row["rel"]["properties"] == {"w": 2}
+        assert row["m"] == {"k": "b"} and row["v"] == [1.0, 2.0]
+        assert res.executed_cypher.startswith("MATCH") and res.elapsed_ms >= 0
+
+        ok, _ms = await client.ping()
+        assert ok is True
+        with pytest.raises(ReadOnlyCypherError):
+            await client.query("CREATE (:X)")
+        with pytest.raises(RelateQueryError) as ei:
+            await client.query("MATCH (n RETURN n")
+        assert ei.value.status_code == 400 and ei.value.code
+        with pytest.raises(RelateQueryError):
+            await client.query("CALL db.index.fulltext.queryNodes('nope', 'x') YIELD node RETURN node")
+    finally:
+        await client.aclose()
+
+
+async def test_embedded_client_missing_store_is_503(tmp_path: Path):
+    pytest.importorskip("relate")
+    from backend.relate_embedded import EmbeddedRelateClient
+
+    client = EmbeddedRelateClient(tmp_path / "missing.rl")
+    try:
+        with pytest.raises(RelateQueryError) as ei:
+            await client.query("RETURN 1 AS ok")
+        assert ei.value.status_code == 503
+        assert await client.ping() == (False, 0.0)
+    finally:
+        await client.aclose()

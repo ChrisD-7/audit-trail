@@ -36,6 +36,7 @@ export interface EngineResponse {
   engine: string
   relate_version: string | null
   mode: string
+  access_mode?: string
   store_file: string | null
   store_size_mib: number | null
   read_only: boolean

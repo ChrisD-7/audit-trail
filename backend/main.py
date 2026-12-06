@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from backend.config import Settings, get_settings
+from backend.config import PROJECT_ROOT, Settings, get_settings
 from backend.evidence import EvidenceResolver
 from backend.openrouter_client import (
     CURATED_MODELS,
@@ -35,6 +35,7 @@ from backend.rate_limit import (
     match_preset,
 )
 from backend.relate_client import RelateClient, RelateQueryError
+from backend.relate_embedded import EmbeddedRelateClient
 from backend.search_service import (
     execute_search,
     fetch_corpus_counts,
@@ -86,7 +87,13 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         cfg = settings_override or get_settings()
         app.state.settings = cfg
-        app.state.relate = RelateClient(cfg.relate_http_url, database=cfg.relate_database)
+        if cfg.relate_mode == "embedded":
+            app.state.relate = EmbeddedRelateClient(
+                cfg.relate_store_path or (PROJECT_ROOT / "data" / "fda483_demo.rl"),
+                database=cfg.relate_database,
+            )
+        else:
+            app.state.relate = RelateClient(cfg.relate_http_url, database=cfg.relate_database)
         app.state.openrouter = OpenRouterClient(
             api_key=cfg.openrouter_api_key,
             base_url=cfg.openrouter_base_url,
@@ -199,6 +206,9 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
             "engine": "Relate",
             "relate_version": cfg.relate_version,
             "mode": "single file",
+            "access_mode": (
+                "embedded (in-process)" if cfg.relate_mode == "embedded" else "http (relate serve)"
+            ),
             "store_file": store_file,
             "store_size_mib": store_size,
             "read_only": True,

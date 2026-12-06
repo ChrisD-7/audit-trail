@@ -35,6 +35,7 @@ ENV HOST=0.0.0.0 \
     PORT=8484 \
     RELATE_HTTP_PORT=7481 \
     RELATE_MCP_PORT=8006 \
+    RELATE_MODE=http \
     PDF_DIR=/app/data/sample_pdfs \
     FDA_MEDIA_URLS_PATH=/app/data/fda_media_urls.json
 

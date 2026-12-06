@@ -38,7 +38,7 @@ Built on Relate (single-file graph store) · MIT
 ## How it uses Relate
 
 - **Mode:** single file
-- **Why this mode:** the whole graph ships as one portable `.rl` file inside the repo, so judges clone it and query the same data we do. `relate serve --read-only` opens it read-only, so the demo cannot be corrupted. At about 40 MiB it holds the graph, 4 HNSW vector indexes and 3 fulltext indexes. It is easy to inspect with the `relate` CLI, and the same file is served over the HTTP Query API v2 and over MCP.
+- **Why this mode:** the whole graph ships as one portable `.rl` file inside the repo, so judges clone it and query the same data we do. It is always opened read-only (by `relate serve --read-only`, or in-process by the backend), so the demo cannot be corrupted. At about 40 MiB it holds the graph, 4 HNSW vector indexes and 3 fulltext indexes. It is easy to inspect with the `relate` CLI, and the same file is served over the HTTP Query API v2 and over MCP.
 - **What the graph models:** Form 483 inspections, their observations and CFR citations, the establishments (FEI) and firms behind them, and the Warning Letters and Recalls those establishments later received, with page-level PDF provenance.
 
 ```mermaid
@@ -61,7 +61,8 @@ Node counts in the bundled store: Observation 1,169 · Inspector 216 · WarningL
 ### Relate capabilities used
 
 - Single-file store (`data/fda483_demo.rl`)
-- `relate serve --read-only` HTTP Query API v2, which the FastAPI backend calls (`POST /db/neo4j/query/v2`)
+- `relate serve --read-only` HTTP Query API v2, which the FastAPI backend calls by default (`POST /db/neo4j/query/v2`)
+- Access: embedded or HTTP. The backend can open the single `.rl` in-process via the Relate Python library (`RELATE_MODE=embedded`) or query `relate serve` over HTTP (`RELATE_MODE=http`, the default). MCP is always served by `relate serve` for external agents.
 - MCP server (streamable HTTP) for external AI agents, from the same process
 - Cypher multi-hop traversals (Establishment → Inspection → Warning Letter / Recall, Observation → CFR citation)
 - 4 HNSW vector indexes, 2048-d cosine: `obs_emb` (Observation), `doc_emb` (Inspection), `wl_emb` (WarningLetter), `recall_emb` (Recall), using `qwen/qwen3-embedding-8b`
@@ -143,6 +144,8 @@ Open <http://127.0.0.1:8484> (or `http://127.0.0.1:$PORT` if you changed `PORT`)
 
 To change ports, set `PORT` (web UI, default `8484`), `RELATE_HTTP_PORT` (default `7481`) and `RELATE_MCP_PORT` (default `8006`) before running the script, for example `PORT=9000 RELATE_HTTP_PORT=7500 RELATE_MCP_PORT=8100 ./scripts/start_demo.sh`.
 
+To switch how the backend reads the store, set `RELATE_MODE`: `http` (default, queries `relate serve`) or `embedded` (opens the `.rl` read-only in-process via the `relate-db` Python package from `requirements.txt`), for example `RELATE_MODE=embedded ./scripts/start_demo.sh`. `relate serve` still starts in both modes so MCP and the HTTP API stay available to external tools.
+
 | Works with no API key | Needs an API key |
 |---|---|
 | Fulltext search across Observations, Form 483s, Warning Letters and Recalls | Semantic (vector) search, hybrid ranking |
@@ -167,6 +170,8 @@ docker build -t opaque .
 docker run --rm -p 8484:8484 opaque
 # with a key:
 docker run --rm -p 8484:8484 -e OPENROUTER_API_KEY=... opaque
+# open the store in-process instead of over HTTP:
+docker run --rm -p 8484:8484 -e RELATE_MODE=embedded opaque
 ```
 
 ### Connect an AI agent over MCP

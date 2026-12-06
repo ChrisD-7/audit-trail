@@ -173,6 +173,16 @@ export function EnginePopover() {
                   <span className="tabular-nums">{data.store_size_mib.toFixed(2)} MiB</span>
                 )}
                 {data.relate_version && <span>v{data.relate_version}</span>}
+                {data.access_mode && (
+                  <span
+                    className="px-1.5 rounded border border-[var(--line)] bg-[var(--surface-2)]"
+                    title={`Access mode: ${data.access_mode}`}
+                  >
+                    {data.access_mode.startsWith('embedded')
+                      ? 'embedded · in-process'
+                      : 'http · relate serve'}
+                  </span>
+                )}
                 {data.read_only && (
                   <span className="px-1.5 rounded border border-[var(--line)] bg-[var(--surface-2)]">
                     read-only
