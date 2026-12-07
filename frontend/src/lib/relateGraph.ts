@@ -72,6 +72,18 @@ export function nodeClassification(node: {
   return cls === 'OAI' || cls === 'VAI' || cls === 'NAI' ? cls : null
 }
 
+/** Injunction / Seizure tag carried on ComplianceAction nodes (FDA Data Dashboard). */
+export function nodeActionTag(node: {
+  type?: string
+  properties?: Record<string, unknown>
+}): string | null {
+  if (node.type !== 'ComplianceAction') return null
+  const raw = node.properties?.action_type
+  if (typeof raw !== 'string') return null
+  const t = raw.trim().toLowerCase()
+  return t === 'injunction' ? 'Injunction' : t === 'seizure' ? 'Seizure' : null
+}
+
 function compactCardLabel(raw: string, maxLen = 28): string {
   const clean = (raw || '').replace(/\s+/g, ' ').trim()
   if (clean.length <= maxLen) return clean
@@ -1089,7 +1101,7 @@ export class RelateGraphEngine {
       c.fillText(nd.type || '', -w / 2 + 32, 13)
 
       // Classification tag (FDA Data Dashboard OAI/VAI/NAI) on Inspection cards.
-      const cls = nodeClassification(nd)
+      const cls = nodeClassification(nd) ?? nodeActionTag(nd)
       if (cls) {
         c.font = `500 11px ${FONT_SANS}`
         const typeW = c.measureText(nd.type || '').width * 1.08
@@ -1097,7 +1109,11 @@ export class RelateGraphEngine {
         const tagW = c.measureText(cls).width + 10
         const tagX = -w / 2 + 32 + typeW + 6
         const tagColor =
-          cls === 'OAI' ? pal.danger : cls === 'VAI' ? pal.warn : pal.mute
+          cls === 'OAI' || cls === 'Injunction' || cls === 'Seizure'
+            ? pal.danger
+            : cls === 'VAI'
+              ? pal.warn
+              : pal.mute
         c.save()
         c.globalAlpha = q * 0.16
         c.fillStyle = tagColor

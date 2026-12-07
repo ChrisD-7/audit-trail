@@ -48,4 +48,11 @@ export const FALLBACK_PRESETS: ReadonlyArray<StarterPreset> = [
     question:
       'Which OAI inspections escalated to a Warning Letter and a Recall, and which CFRs did FDA cite?',
   },
+  {
+    id: 'action_after_483',
+    title: 'Injunctions, Seizures & Import Refusals After a 483',
+    shortLabel: 'Sites with a 483 that later got an injunction, seizure or import refusal',
+    question:
+      'Which sites with a 483 later got an injunction, seizure or import refusal?',
+  },
 ]

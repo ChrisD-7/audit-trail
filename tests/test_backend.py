@@ -155,7 +155,7 @@ def test_helpers_cfr_reconciliation_and_ip_rate_limit():
     assert compute_reconciliation_status("plain text", None) == "standard"
     assert sanitize_fulltext_query("OOS: failed / (b)(4)") == "OOS failed b 4"
 
-    assert len(PRESET_QUESTIONS) == 6
+    assert len(PRESET_QUESTIONS) == 7
     assert match_preset("fastest_escalations") is not None
     assert match_preset(PRESET_QUESTIONS[0]["question"].upper()) is not None
 
@@ -942,7 +942,7 @@ async def test_live_health_models_filters_and_pdf_streaming(tmp_path: Path):
             f = r_f.json()
             assert len(f["countries"]) >= 1
             assert len(f["product_types"]) >= 3
-            assert len(f["preset_questions"]) == len(PRESET_QUESTIONS) == 6
+            assert len(f["preset_questions"]) == len(PRESET_QUESTIONS) == 7
             assert {c["value"] for c in f["classifications"]} <= {"OAI", "VAI", "NAI"}
             assert len(f["featured_feis"]) >= 1
 
@@ -2410,3 +2410,199 @@ async def test_cached_empty_graph_is_recomputed_and_recached(tmp_path: Path):
         assert body["citations"]
         # Recomputed graph was persisted for the next request.
         assert len(cache.get(key)["graph"]["nodes"]) > 0
+
+
+# ---------------------------------------------------------------------------
+# Compliance Actions + Import Refusals (FDA Data Dashboard enrichment)
+# ---------------------------------------------------------------------------
+
+ACTION_QUESTION = "Which sites with a 483 later got an injunction, seizure or import refusal?"
+
+
+def test_action_labels_in_schema_prompt_and_colors():
+    from backend.evidence import NODE_COLORS
+    from backend.openrouter_client import GROUNDED_SYSTEM_PROMPT as P
+
+    for token in (
+        "ComplianceAction", "ImportRefusal", "SUBJECT_OF_ACTION", "HAD_IMPORT_REFUSAL",
+        "fda_dashboard_confirmed", "refusal_charges", "action_type",
+    ):
+        assert token in P, token
+    assert {"ComplianceAction", "ImportRefusal"} <= set(NODE_COLORS)
+    assert NODE_COLORS["ComplianceAction"] != NODE_COLORS["ImportRefusal"]
+
+
+def test_action_labels_detected_and_exemplar_template_selected():
+    from backend.graph_builder import EXEMPLAR_TEMPLATES, detect_cypher_labels, select_exemplar_template
+
+    q = "MATCH (e:Establishment)-[:SUBJECT_OF_ACTION]->(a:ComplianceAction) RETURN count(a)"
+    labels, rels = detect_cypher_labels([q])
+    assert labels == {"Establishment", "ComplianceAction"} and rels == {"SUBJECT_OF_ACTION"}
+    assert select_exemplar_template([q])[0] == "actions"
+    q2 = "MATCH (e:Establishment)-[:HAD_IMPORT_REFUSAL]->(x:ImportRefusal) RETURN count(x)"
+    assert select_exemplar_template([q2])[0] == "actions"
+    # An action plus a recall still draws the actions exemplar (new labels win)
+    assert select_exemplar_template([q, "MATCH (e)-[:HAD_RECALL]->(r:Recall) RETURN count(r)"])[0] == "actions"
+    # Unrelated queries keep the old selection
+    assert select_exemplar_template(["MATCH (i:Inspection)-[:RELATED_RECALL]->(r:Recall) RETURN count(r)"])[0] == "insp_recall"
+    cy = EXEMPLAR_TEMPLATES["actions"]
+    assert "SUBJECT_OF_ACTION" in cy and "HAD_IMPORT_REFUSAL" in cy and "action_id" in cy and "refusal_id" in cy
+    for bad in ("CREATE", "MERGE", "DELETE", " SET "):
+        assert bad not in cy
+
+
+def test_graph_builder_action_and_refusal_nodes():
+    from backend.graph_builder import GraphBuilder
+
+    gb = GraphBuilder(EvidenceResolver(Path("."), Path("none.json")))
+    est = gb.add_establishment("FEI:42", "42", fda_legal_name="Acme Pharma")
+    a = gb.add_compliance_action(
+        {"id": "a1", "action_type": "Injunction", "action_date": "2012-05-01", "case_id": "C-1", "legal_name": "Acme", "fei": "42"}
+    )
+    x = gb.add_import_refusal(
+        {"id": "x1", "refused_date": "2020-01-02", "product_description": "TABLETS", "refusal_charges": ["75"], "fei": "42"}
+    )
+    assert a == "ComplianceAction:a1" and x == "ImportRefusal:x1"
+    gb.add_rel(est, a, "SUBJECT_OF_ACTION")
+    gb.add_rel(est, x, "HAD_IMPORT_REFUSAL")
+    g = gb.as_chat_graph()
+    types = {n["type"] for n in g["nodes"]}
+    assert {"Establishment", "ComplianceAction", "ImportRefusal"} <= types
+    assert {e["rel"] for e in g["edges"]} == {"SUBJECT_OF_ACTION", "HAD_IMPORT_REFUSAL"}
+    act = next(n for n in g["nodes"] if n["type"] == "ComplianceAction")
+    assert act["properties"]["action_type"] == "Injunction" and act["color"] != "#64748B"
+    assert gb.add_compliance_action({}) is None and gb.add_import_refusal({}) is None
+
+
+_ACTION_ROW = {
+    "fei_number": "1828100", "firm_name": "Terumo Cardiovascular Systems Corporation", "country": "United States",
+    "inspection_id": "1828100:297404", "cam": "297404", "source_file": "1828100_Terumo_297404.json",
+    "first_483_date": "2010-03-29", "classification": "OAI", "form483_count": 1,
+    "actions": ["Injunction 2011-03-29"], "action_count": 1, "action_id": "act-1",
+    "refusal_count": 1, "refusal_id": "ref-1", "refusal_product": "CARDIOPLEGIA SYSTEM",
+}
+_SUMMARY_ROW = {"sites_with_483": 256, "sites_with_action": 23, "sites_with_refusal": 28, "sites_with_either": 50}
+
+
+def test_action_preset_registered():
+    preset = match_preset(ACTION_QUESTION.lower())
+    assert preset is not None and preset["id"] == "action_after_483"
+    assert match_preset("action_after_483")["question"] == ACTION_QUESTION
+
+
+async def test_action_preset_is_deterministic_and_draws_new_nodes(tmp_path: Path):
+    statements: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        stmt = json.loads(request.content.decode("utf-8")).get("statement", "")
+        statements.append(stmt)
+        if "sites_with_483" in stmt:
+            f = list(_SUMMARY_ROW)
+            return _rows_response(f, [[_SUMMARY_ROW[k] for k in f]])
+        if "form483_count" in stmt and "action_count" in stmt:
+            f = list(_ACTION_ROW)
+            return _rows_response(f, [[_ACTION_ROW[k] for k in f]])
+        if "ComplianceAction" in stmt and "'action' AS kind" in stmt:
+            f = ["kind", "id", "est_id", "fei", "fda_legal_name", "action_type", "action_date", "case_id",
+                 "product_type", "legal_name", "refused_date", "shipment_id", "product_code",
+                 "product_description", "import_division", "refusal_charges"]
+            base = {k: None for k in f}
+            act = dict(base, kind="action", id="act-1", est_id="FEI:1828100", fei="1828100",
+                       fda_legal_name="Terumo Cardiovascular Systems Corporation",
+                       action_type="Injunction", action_date="2011-03-29")
+            ref = dict(base, kind="refusal", id="ref-1", est_id="FEI:1828100", fei="1828100",
+                       fda_legal_name="Terumo Cardiovascular Systems Corporation",
+                       refused_date="2020-01-02", product_description="CARDIOPLEGIA SYSTEM", refusal_charges=["75"])
+            return _rows_response(f, [[act[k] for k in f], [ref[k] for k in f]])
+        return _rows_response(["x"], [])
+
+    relate_mock = RelateClient("http://relate.local", client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    app = create_app(_mock_settings(tmp_path))
+    async with app.router.lifespan_context(app):
+        app.state.relate = relate_mock
+        from backend.rate_limit import AgentResponseCache
+
+        app.state.agent_cache = AgentResponseCache(tmp_path / "agent_cache.json")
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            r = await client.post("/api/agent/query", json={"question": ACTION_QUESTION})
+            assert r.status_code == 200, r.text
+            out = r.json()
+            assert out["cached"] is True
+            assert "Terumo" in out["answer"] and "Injunction 2011-03-29" in out["answer"]
+            assert "50 show at least one" in out["answer"] and "1 import refusal" in out["answer"]
+            assert any("SUBJECT_OF_ACTION" in q["cypher"] and "HAD_IMPORT_REFUSAL" in q["cypher"] for q in out["executed_queries"])
+            assert any(c.get("inspection_id") == "1828100:297404" for c in out["citations"])
+            types = {n["type"] for n in out["graph"]["nodes"]}
+            assert {"ComplianceAction", "ImportRefusal", "Establishment"} <= types
+            rels = {e["rel"] for e in out["graph"]["edges"]}
+            assert {"SUBJECT_OF_ACTION", "HAD_IMPORT_REFUSAL"} <= rels
+    await relate_mock.aclose()
+    # key-free and read-only
+    assert all(not re.search(r"\b(CREATE|MERGE|DELETE|DETACH|REMOVE)\b", s) for s in statements)
+
+
+async def test_aggregate_action_answer_gets_actions_exemplar_graph(tmp_path: Path):
+    from backend.openrouter_client import ensure_example_graph
+
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        stmt = json.loads(request.content.decode("utf-8")).get("statement", "")
+        seen.append(stmt)
+        if "pick.act.id AS action_id" in stmt:
+            return _rows_response(
+                ["fei_number", "firm_name", "inspection_id", "action_id", "refusal_id"],
+                [["42", "Acme Pharma", "42:1", "a1", None]],
+            )
+        if "'action' AS kind" in stmt:
+            f = ["kind", "id", "est_id", "fei", "fda_legal_name", "action_type", "action_date", "case_id",
+                 "product_type", "legal_name", "refused_date", "shipment_id", "product_code",
+                 "product_description", "import_division", "refusal_charges"]
+            row = {k: None for k in f}
+            row.update(kind="action", id="a1", est_id="FEI:42", fei="42", fda_legal_name="Acme Pharma",
+                       action_type="Seizure", action_date="2013-01-01")
+            return _rows_response(f, [[row[k] for k in f]])
+        return _rows_response(["x"], [])
+
+    relate = RelateClient("http://relate.local", client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    resolver = EvidenceResolver(tmp_path, tmp_path / "none.json")
+    payload: dict[str, Any] = {
+        "answer": "23 sites.",
+        "executed_queries": [{"tool": "run_readonly_cypher", "cypher": "MATCH (e)-[:SUBJECT_OF_ACTION]->(a:ComplianceAction) RETURN count(a)"}],
+        "citations": [],
+        "graph": {"nodes": [], "edges": []},
+    }
+    assert await ensure_example_graph(payload, relate, resolver) is True
+    assert payload["graph"]["meta"]["template"] == "actions"
+    assert any(n["type"] == "ComplianceAction" for n in payload["graph"]["nodes"])
+    assert any(e["rel"] == "SUBJECT_OF_ACTION" for e in payload["graph"]["edges"])
+    await relate.aclose()
+
+
+async def test_live_action_preset_and_labels():
+    cfg = _live_settings()
+    app = create_app(cfg)
+    async with app.router.lifespan_context(app):
+        relate = app.state.relate
+        res = await relate.query("MATCH (a:ComplianceAction) RETURN count(a) AS n")
+        if not res.rows or not res.rows[0]["n"]:
+            pytest.skip("store has no ComplianceAction nodes (not the enriched build)")
+        counts = (await relate.query(
+            "MATCH (x:ImportRefusal) WITH count(x) AS refusals "
+            "MATCH (a:ComplianceAction) RETURN refusals, count(a) AS actions, "
+            "sum(CASE WHEN a.action_type IN ['Injunction','Seizure'] THEN 1 ELSE 0 END) AS typed"
+        )).rows[0]
+        assert counts["refusals"] > 0 and counts["actions"] == counts["typed"] > 0
+        orphans = (await relate.query(
+            "MATCH (a:ComplianceAction) WHERE NOT (:Establishment)-[:SUBJECT_OF_ACTION]->(a) RETURN count(a) AS n"
+        )).rows[0]["n"]
+        assert orphans == 0
+        app.state.agent_cache = app.state.agent_cache.__class__(cache_path=Path(tempfile.gettempdir()) / "fda483_pytest_agent_cache.json")
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            r = await client.post("/api/agent/query", json={"question": ACTION_QUESTION})
+            assert r.status_code == 200
+            out = r.json()
+            assert out["cached"] is True and "Later:" in out["answer"]
+            types = {n["type"] for n in out["graph"]["nodes"]}
+            assert "ComplianceAction" in types or "ImportRefusal" in types
+            assert len(out["graph"]["nodes"]) <= 24

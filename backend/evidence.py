@@ -21,6 +21,8 @@ NODE_COLORS: dict[str, str] = {
     "CFRCitation": "#7C3AED",       # Violet
     "WarningLetter": "#DC2626",     # Crimson alert
     "Recall": "#EA580C",            # Deep orange recall alert
+    "ComplianceAction": "#BE123C",  # Rose: court-ordered injunction / seizure
+    "ImportRefusal": "#0E7490",     # Cyan: shipment refused at the border
     "Inspector": "#0284C7",         # Sky blue
     "DistrictOffice": "#475569",    # Slate
     "ReportRecipient": "#059669",   # Emerald

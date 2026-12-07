@@ -60,6 +60,13 @@ PRESET_QUESTIONS: list[dict[str, str]] = [
             "and which CFRs did FDA cite?"
         ),
     },
+    {
+        "id": "action_after_483",
+        "title": "Injunctions, Seizures & Import Refusals After a 483",
+        "question": (
+            "Which sites with a 483 later got an injunction, seizure or import refusal?"
+        ),
+    },
 ]
 
 

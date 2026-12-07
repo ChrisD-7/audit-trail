@@ -11,7 +11,7 @@ Record your own screen and voice. Public video, no login. The video must show th
 | 0:27-1:02 | Switch to browser. Click the chat box ("Ask a question or follow up"), paste the question below, press Enter. Show the tool steps streaming (Cypher in code blocks, row counts, ms), then the answer table and the RelateGraph filling with Establishment, Inspection, WarningLetter, Recall nodes. | "Now a question no single FDA system answers: how did Magellan Diagnostics go from a Form 483 to a Warning Letter to a Recall? The agent writes Cypher against Relate. It finds the establishment, follows the escalation edge, one hundred sixteen days to the Warning Letter, then its recalls. Every query is shown, and the same hops build the graph on the right." | 63 |
 | 1:02-1:20 | Click the Observation #4 node (or the `[... Obs #4 · p.4]` citation chip). Inspector opens the Form 483 PDF at page 4. Click "Download PDF". | "Every claim cites its source. Click an observation and the Inspector opens the exact page of the original Form 483. One click downloads the PDF." | 25 |
 | 1:20-1:23 | Pan to the top of the Inspector: red `OAI` badge next to the FDA Verified badge, and the chip `21 CFR 820.100(a) · Cite 3130` under Official Citation. | "FDA classified this inspection OAI, and the chip shows FDA's official citation." | 12 |
-| 1:23-1:40 | Click the top-right "Relate" button: nodes, relationships, indexes 22/22 online, last query ms, access badge "embedded · in-process". Click "Copy MCP config". Cut to terminal: run the MCP command from "Fallbacks" (or Claude Code with the server added) returning Magellan, 116 days, 6 recalls. | "The Relate button shows the live engine: nodes, relationships, twenty-two of twenty-two indexes online and query time in milliseconds. Copy the MCP config, and an agent such as Claude Code queries the same file over MCP." | 36 |
+| 1:23-1:40 | Click the top-right "Relate" button: nodes, relationships, indexes 25/25 online, last query ms, access badge "embedded · in-process". Click "Copy MCP config". Cut to terminal: run the MCP command from "Fallbacks" (or Claude Code with the server added) returning Magellan, 116 days, 6 recalls. | "The Relate button shows the live engine: nodes, relationships, twenty-five of twenty-five indexes online and query time in milliseconds. Copy the MCP config, and an agent such as Claude Code queries the same file over MCP." | 36 |
 | 1:40-1:48 | Full-screen title card or README top with repo URL: `github.com/ChrisD-7/fda483-relate`. | "Opaque, for regulatory teams, auditors and investors. A single-file Relate store, MIT licensed, on GitHub." | 15 |
 
 Total spoken: about 209 words, about 1:24 at 150 wpm. The rest of the 1:48 is silent screen time (typing, the live agent wait of about 12 s, clicks), so speak at a relaxed pace and let the steps stream. If it runs over 1:55, trim the terminal segment, not the chat.
@@ -36,12 +36,12 @@ Why this one: the Magellan Form 483 has a bundled PDF, escalated in 116 days (CM
 - [ ] RelateGraph shows Recall nodes
 - [ ] Inspector shows PDF page 4, Download PDF clicked
 - [ ] Inspector header shows the OAI badge and the `21 CFR 820.100(a) · Cite 3130` official citation chip (3 seconds)
-- [ ] Relate popover: nodes, relationships, 22/22 indexes, ms, Copy MCP config clicked
+- [ ] Relate popover: nodes, relationships, 25/25 indexes, ms, Copy MCP config clicked
 - [ ] MCP client or curl returns rows from the same store
 - [ ] Repo URL on screen at the end; total length 1:48 or less (never over 2:00)
 
 ## Fallbacks
-- Live LLM slow or failing: click the preset "Fastest 483 to Warning Letter escalations" (cached, instant, graph and citations, no key needed). Presets: fastest_escalations, data_integrity, top_cfr_escalated, sterile_aseptic, repeat_offenders, oai_escalated_recall. Say "a cached starter prompt" in the voice-over.
+- Live LLM slow or failing: click the preset "Fastest 483 to Warning Letter escalations" (cached, instant, graph and citations, no key needed). Presets: fastest_escalations, data_integrity, top_cfr_escalated, sterile_aseptic, repeat_offenders, oai_escalated_recall, action_after_483. Say "a cached starter prompt" in the voice-over.
 - Need a PDF jump from a different path: Search, scope Form 483, query `sterile`, open OSRX Inc., Inspector shows its PDF.
 - No MCP client available: run this in the terminal (no session handshake needed):
 

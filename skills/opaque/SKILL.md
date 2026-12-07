@@ -17,7 +17,7 @@ Run all commands from the repo root (the folder with `README.md` and `scripts/`)
 Ask exactly this, in plain words:
 
 > I will set up Opaque for you. Two quick choices:
-> 1. **Live AI chat?** Free-form questions and semantic search need an **OpenRouter API key** (models: `deepseek/deepseek-v4.1-flash-1017:floor` for chat, `qwen/qwen3-embedding-8b` for embeddings; a few cents for a judging session). Without a key you still get search, the graph, PDFs, the 6 starter questions and the Relate engine view. **Key or no key?**
+> 1. **Live AI chat?** Free-form questions and semantic search need an **OpenRouter API key** (models: `deepseek/deepseek-v4.1-flash-1017:floor` for chat, `qwen/qwen3-embedding-8b` for embeddings; a few cents for a judging session). Without a key you still get search, the graph, PDFs, the 7 starter questions and the Relate engine view. **Key or no key?**
 > 2. **If key:** how do you want to give it? (a) you paste it into `.env` yourself — most private, I prepare the file; (b) it is already in your environment as `OPENROUTER_API_KEY`; (c) paste it here and I write it to `.env` (it will then be visible in this chat log — use a dedicated key with a spending limit, and delete it after judging).
 > 3. **Many test questions?** By default live chat allows 4 questions a minute and 5 a day per user. Say if you want a higher daily limit for your own testing.
 

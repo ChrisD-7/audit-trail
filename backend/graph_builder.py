@@ -397,6 +397,52 @@ class GraphBuilder:
         }
         return self.add_node(nid, "Recall", short, props, short_name=short, extra=extra)
 
+    def add_compliance_action(self, row: dict[str, Any]) -> Optional[str]:
+        """Injunction / Seizure from the FDA Data Dashboard (keyed by site FEI, not by inspection)."""
+        action_id = row.get("action_id") or row.get("id")
+        if not action_id:
+            return None
+        action_type = row.get("action_type") or "Action"
+        action_date = row.get("action_date")
+        short = f"{action_type} {action_date}" if action_date else str(action_type)
+        props = {
+            "id": action_id,
+            "action_type": action_type,
+            "action_date": action_date,
+            "case_id": row.get("case_id"),
+            "product_type": row.get("product_type"),
+            "legal_name": row.get("legal_name"),
+            "fei_number": row.get("fei") or row.get("fei_number"),
+        }
+        extra = {"fei_number": row.get("fei") or row.get("fei_number"), "action_type": action_type}
+        return self.add_node(
+            f"ComplianceAction:{action_id}", "ComplianceAction", short, props, short_name=short, extra=extra
+        )
+
+    def add_import_refusal(self, row: dict[str, Any]) -> Optional[str]:
+        """One refused import shipment from the FDA Data Dashboard (keyed by site FEI)."""
+        refusal_id = row.get("refusal_id") or row.get("id")
+        if not refusal_id:
+            return None
+        refused_date = row.get("refused_date")
+        product = str(row.get("product_description") or row.get("product_code") or "Import refusal").strip()
+        short = f"Refused {refused_date}" if refused_date else "Import refusal"
+        props = {
+            "id": refusal_id,
+            "refused_date": refused_date,
+            "shipment_id": row.get("shipment_id"),
+            "product_code": row.get("product_code"),
+            "product_description": product,
+            "import_division": row.get("import_division"),
+            "refusal_charges": row.get("refusal_charges"),
+            "legal_name": row.get("legal_name"),
+            "fei_number": row.get("fei") or row.get("fei_number"),
+        }
+        extra = {"fei_number": row.get("fei") or row.get("fei_number")}
+        return self.add_node(
+            f"ImportRefusal:{refusal_id}", "ImportRefusal", f"{short}: {product}"[:80], props, short_name=short, extra=extra
+        )
+
     def add_cfr(self, cfr_key: str) -> Optional[str]:
         if not cfr_key:
             return None
@@ -436,6 +482,8 @@ async def hydrate_agent_graph(
     insp_ids: list[str] = []
     wl_ids: list[str] = []
     recall_ids: list[str] = []
+    action_ids: list[str] = []
+    refusal_ids: list[str] = []
     feis: list[str] = []
     cited_obs: set[tuple[str, str]] = set()
 
@@ -453,6 +501,12 @@ async def hydrate_agent_graph(
             norm_rc = rcid if rcid.startswith("RECALL:") else f"RECALL:{rcid}"
             if norm_rc not in recall_ids:
                 recall_ids.append(norm_rc)
+        aid = item.get("action_id") or item.get("compliance_action_id")
+        if isinstance(aid, str) and aid and aid not in action_ids:
+            action_ids.append(aid)
+        xid = item.get("refusal_id") or item.get("import_refusal_id")
+        if isinstance(xid, str) and xid and xid not in refusal_ids:
+            refusal_ids.append(xid)
         fei = (
             item.get("fei_number")
             or item.get("fei")
@@ -483,9 +537,11 @@ async def hydrate_agent_graph(
     insp_ids = insp_ids[:6]
     wl_ids = wl_ids[:6]
     recall_ids = recall_ids[:6]
+    action_ids = action_ids[:6]
+    refusal_ids = refusal_ids[:6]
     feis = feis[:6]
 
-    if not (insp_ids or wl_ids or recall_ids or feis):
+    if not (insp_ids or wl_ids or recall_ids or feis or action_ids or refusal_ids):
         return {"nodes": [], "edges": []}, 0.0
 
     # 1 fast read-only RelateDB subgraph query anchored on touched IDs
@@ -643,6 +699,45 @@ async def hydrate_agent_graph(
         except Exception:
             extra_res_rows = []
 
+    # Compliance Actions / Import Refusals: only fetched when the answer rows mention them (ids returned by the query).
+    action_rows: list[dict[str, Any]] = []
+    if action_ids or refusal_ids:
+        stmt_actions = """
+        CALL () {
+          MATCH (e:Establishment)-[:SUBJECT_OF_ACTION]->(a:ComplianceAction)
+          WHERE a.id IN $action_ids OR (size($action_ids) = 0 AND e.fei IN $feis)
+          RETURN 'action' AS kind, a.id AS id, e.id AS est_id, e.fei AS fei,
+                 e.fda_legal_name AS fda_legal_name, a.action_type AS action_type,
+                 a.action_date AS action_date, a.case_id AS case_id, a.product_type AS product_type,
+                 a.legal_name AS legal_name, null AS refused_date, null AS shipment_id,
+                 null AS product_code, null AS product_description, null AS import_division,
+                 null AS refusal_charges
+          ORDER BY a.action_date DESC
+          LIMIT 3
+          UNION ALL
+          MATCH (e:Establishment)-[:HAD_IMPORT_REFUSAL]->(x:ImportRefusal)
+          WHERE x.id IN $refusal_ids OR (size($refusal_ids) = 0 AND e.fei IN $feis)
+          RETURN 'refusal' AS kind, x.id AS id, e.id AS est_id, e.fei AS fei,
+                 e.fda_legal_name AS fda_legal_name, null AS action_type,
+                 null AS action_date, null AS case_id, null AS product_type,
+                 x.legal_name AS legal_name, x.refused_date AS refused_date, x.shipment_id AS shipment_id,
+                 x.product_code AS product_code, x.product_description AS product_description,
+                 x.import_division AS import_division, x.refusal_charges AS refusal_charges
+          ORDER BY x.refused_date DESC
+          LIMIT 3
+        }
+        RETURN kind, id, est_id, fei, fda_legal_name, action_type, action_date, case_id, product_type,
+               legal_name, refused_date, shipment_id, product_code, product_description,
+               import_division, refusal_charges
+        """
+        try:
+            r_act = await relate.query(
+                stmt_actions, {"action_ids": action_ids, "refusal_ids": refusal_ids, "feis": all_feis}
+            )
+            action_rows = r_act.rows
+        except Exception:
+            action_rows = []
+
     # Prioritize rows matching directly cited observations first, then linked WL+Inspection rows
     rows.sort(
         key=lambda r: (
@@ -654,12 +749,15 @@ async def hydrate_agent_graph(
     )
 
     gb = GraphBuilder(evidence)
+    # Answers about Compliance Actions / Import Refusals keep room for them (the backbone and recalls fill the rest).
+    action_reserve = 6 if action_rows else 0
+    core_cap = max_nodes - 4 - action_reserve
 
     # Pass 1: Core backbone (Establishments, Inspections, WarningLetters, up to 6 cited Observations)
     cited_obs_added = 0
     fei_insp_counts: dict[str, int] = {}
     for r in rows:
-        if len(gb.nodes) >= max_nodes - 4:
+        if len(gb.nodes) >= core_cap:
             break
         est_nid = gb.add_establishment(
             r.get("est_id"),
@@ -672,14 +770,14 @@ async def hydrate_agent_graph(
         insp_nid = None
         fei_key = str(r.get("fei") or r.get("est_id") or "")
         allow_insp = r.get("src") != "fei" or fei_insp_counts.get(fei_key, 0) < 2
-        if allow_insp and len(gb.nodes) < max_nodes - 4:
+        if allow_insp and len(gb.nodes) < core_cap:
             insp_nid = gb.add_inspection(r)
             if insp_nid and est_nid:
                 gb.add_rel(insp_nid, est_nid, "AT_ESTABLISHMENT")
                 if r.get("src") == "fei":
                     fei_insp_counts[fei_key] = fei_insp_counts.get(fei_key, 0) + 1
 
-        if r.get("wl_id") and len(gb.nodes) < max_nodes - 4:
+        if r.get("wl_id") and len(gb.nodes) < core_cap:
             wl_nid = gb.add_warning_letter(r)
             if wl_nid:
                 if est_nid:
@@ -695,7 +793,7 @@ async def hydrate_agent_graph(
                     )
 
         is_cited_obs = (str(r.get("insp_id") or ""), str(r.get("obs_number") or "")) in cited_obs
-        if r.get("obs_id") and is_cited_obs and cited_obs_added < 6 and len(gb.nodes) < max_nodes - 4:
+        if r.get("obs_id") and is_cited_obs and cited_obs_added < 6 and len(gb.nodes) < core_cap:
             obs_nid = gb.add_observation(r, r)
             if obs_nid and insp_nid:
                 gb.add_rel(insp_nid, obs_nid, "HAS_OBSERVATION")
@@ -703,7 +801,7 @@ async def hydrate_agent_graph(
 
     # Pass 1b: Hydrate directly matched or FEI-linked Recalls (ensures Recall nodes appear in Chat RelateGraph)
     for er in extra_res_rows:
-        if len(gb.nodes) >= max_nodes:
+        if len(gb.nodes) >= max_nodes - action_reserve:
             break
         if er.get("kind") == "recall" and er.get("id"):
             est_nid = None
@@ -714,7 +812,7 @@ async def hydrate_agent_graph(
                     fda_legal_name=er.get("fda_legal_name"),
                     firm_name=er.get("recalling_firm"),
                 )
-            if len(gb.nodes) < max_nodes:
+            if len(gb.nodes) < max_nodes - action_reserve:
                 rc_nid = gb.add_recall(
                     er,
                     linked_inspection_id=er.get("linked_insp_id"),
@@ -733,6 +831,29 @@ async def hydrate_agent_graph(
                             caption=f"RECALL ({d483:+}d)" if isinstance(d483, int) else "RELATED_RECALL",
                             properties={"days_from_483": d483},
                         )
+
+    # Pass 1c: Compliance Actions / Import Refusals hang off their Establishment
+    for ar in action_rows:
+        if len(gb.nodes) >= max_nodes:
+            break
+        if not ar.get("id") or ar.get("kind") not in ("action", "refusal"):
+            continue
+        est_nid = None
+        if ar.get("fei") or ar.get("est_id"):
+            est_nid = gb.add_establishment(
+                ar.get("est_id") or f"FEI:{ar.get('fei')}",
+                ar.get("fei"),
+                fda_legal_name=ar.get("fda_legal_name"),
+                firm_name=ar.get("legal_name"),
+            )
+        if ar["kind"] == "action":
+            a_nid = gb.add_compliance_action(ar)
+            if a_nid and est_nid:
+                gb.add_rel(est_nid, a_nid, "SUBJECT_OF_ACTION")
+        else:
+            x_nid = gb.add_import_refusal(ar)
+            if x_nid and est_nid:
+                gb.add_rel(est_nid, x_nid, "HAD_IMPORT_REFUSAL")
 
     # Pass 2: Enrich with CFR citations, lead observations, inspectors, offices & recipients within cap
     for r in rows:
@@ -804,6 +925,8 @@ KNOWN_LABELS = (
     "Establishment",
     "FDACitation",
     "CFRCitation",
+    "ComplianceAction",
+    "ImportRefusal",
 )
 KNOWN_RELS = (
     "ESCALATED_TO",
@@ -811,6 +934,8 @@ KNOWN_RELS = (
     "RELATED_RECALL",
     "RECEIVED_WARNING_LETTER",
     "OFFICIAL_CITATION",
+    "SUBJECT_OF_ACTION",
+    "HAD_IMPORT_REFUSAL",
 )
 _TOKEN_RE = re.compile(r"[:|]\s*`?([A-Za-z_][A-Za-z0-9_]*)`?")
 _STRING_RE = re.compile(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"")
@@ -878,6 +1003,22 @@ EXEMPLAR_TEMPLATES: dict[str, str] = {
                c.key AS cfr_key
         LIMIT 6
     """,
+    "actions": """
+        MATCH (e:Establishment)<-[:AT_ESTABLISHMENT]-(i:Inspection)
+        OPTIONAL MATCH (e)-[:SUBJECT_OF_ACTION]->(a:ComplianceAction)
+        OPTIONAL MATCH (e)-[:HAD_IMPORT_REFUSAL]->(x:ImportRefusal)
+        WITH e, i, a, x
+        WHERE a IS NOT NULL OR x IS NOT NULL
+        ORDER BY CASE WHEN a IS NOT NULL AND x IS NOT NULL THEN 0 WHEN a IS NOT NULL THEN 1 ELSE 2 END ASC,
+                 i.date_issued_iso ASC, x.refused_date DESC
+        WITH e, collect({insp: i, act: a, ref: x})[0] AS pick
+        RETURN e.fei AS fei_number,
+               coalesce(e.fda_legal_name, pick.insp.firm_name) AS firm_name,
+               pick.insp.id AS inspection_id,
+               pick.act.id AS action_id,
+               pick.ref.id AS refusal_id
+        LIMIT 6
+    """,
     "classification": """
         MATCH (e:Establishment)<-[:AT_ESTABLISHMENT]-(i:Inspection)
         WHERE i.classification = $classification
@@ -914,6 +1055,8 @@ def select_exemplar_template(
     has_insp = "Inspection" in labels or "ESCALATED_TO" in rels or "RELATED_RECALL" in rels
     has_cfr = bool(labels & {"Observation", "FDACitation", "CFRCitation"}) or "OFFICIAL_CITATION" in rels
     joined = " ".join(queries)
+    if labels & {"ComplianceAction", "ImportRefusal"} or rels & {"SUBJECT_OF_ACTION", "HAD_IMPORT_REFUSAL"}:
+        return "actions", EXEMPLAR_TEMPLATES["actions"], {}
     if has_wl and has_rc:
         return "wl_recall", EXEMPLAR_TEMPLATES["wl_recall"], {}
     if has_rc:

@@ -165,3 +165,28 @@ Observation to official citation match quality:
 MATCH (:Observation)-[oc:OFFICIAL_CITATION]->(:FDACitation)
 RETURN oc.method AS method, count(*) AS links, round(avg(oc.score), 3) AS avg_score ORDER BY links DESC
 ```
+
+## 11. Supplier risk: injunctions, seizures and import refusals
+
+`ComplianceAction` (Injunction or Seizure) and `ImportRefusal` come from the FDA Data Dashboard and attach to the site by FEI. Dates are ISO strings, so compare them as strings. Only some sites have these records.
+
+Foreign sites with an OAI inspection and import refusals (supplier risk):
+
+```cypher
+MATCH (e:Establishment)<-[:AT_ESTABLISHMENT]-(i:Inspection {classification:'OAI'})
+WHERE e.fda_country <> 'United States'
+MATCH (e)-[:HAD_IMPORT_REFUSAL]->(x:ImportRefusal)
+RETURN e.fei AS fei, e.fda_legal_name AS site, e.fda_country AS country, count(DISTINCT i) AS oai_483s,
+       count(DISTINCT x) AS refusals, collect(DISTINCT x.import_division)[0] AS example_division
+ORDER BY refusals DESC LIMIT 5
+```
+
+Full chain: 483 to Warning Letter to injunction or seizure at the same site (the seventh starter prompt shows the wider "483 then action or refusal" view):
+
+```cypher
+MATCH (i:Inspection)-[esc:ESCALATED_TO]->(w:WarningLetter)<-[:RECEIVED_WARNING_LETTER]-(e:Establishment)-[:SUBJECT_OF_ACTION]->(a:ComplianceAction)
+WHERE a.action_date >= i.date_issued_iso
+RETURN coalesce(e.fda_legal_name, i.firm_name) AS firm, i.id AS inspection, esc.days_after_483 AS days_to_wl,
+       w.id AS warning_letter, a.action_type AS action, a.action_date AS action_date
+ORDER BY action_date ASC LIMIT 5
+```

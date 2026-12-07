@@ -24,16 +24,19 @@ Built on Relate (single-file graph store) · app code MIT-licensed
 | `Establishment -[:RECEIVED_WARNING_LETTER]-> WarningLetter` | All Warning Letters for a site, escalated or not |
 | `Establishment -[:HAD_RECALL]-> Recall`, `Inspection -[:RELATED_RECALL]-> Recall` | Recalls tied to a site, and recalls close in time to an inspection |
 | `Observation -[:OFFICIAL_CITATION {score, method}]-> FDACitation -[:UNDER]-> CFRCitation` | FDA's own citation (CFR section, short description, cite ID, national frequency) for each observation, matched from public FDA data, and the CFR section it falls under |
+| `Establishment -[:SUBJECT_OF_ACTION]-> ComplianceAction`, `Establishment -[:HAD_IMPORT_REFUSAL]-> ImportRefusal` | FDA Data Dashboard injunctions and seizures, and refused import shipments, matched to the site by FEI. Supplier-risk signals that come after the 483 |
+| `WarningLetter.fda_dashboard_confirmed` | `true` when the FDA Data Dashboard also lists the Warning Letter (`dashboard_action_date` is its date) |
 | `Inspection.classification` (`OAI`, `VAI`, `NAI`) | FDA's inspection outcome, so you can ask which Official Action Indicated inspections escalated to a Warning Letter and a Recall |
 | `Inspection -[:SIGNED_BY]-> Inspector`, `-[:ISSUED_BY]-> DistrictOffice`, `-[:ISSUED_TO]-> ReportRecipient` | Who signed, which district office, who received it |
 | `pdf_page`, `pdf_page_end` on `Observation` | Page-level provenance, so the Inspector opens `file.pdf#page=N` |
 
-**Example questions** (the built-in starter prompts, six in all; four are shown here):
+**Example questions** (the built-in starter prompts, seven in all; five are shown here):
 
 - Which FDA-verified establishments escalated fastest from Form 483 to a Warning Letter, and what were their Observation #1 findings and exact PDF pages?
 - Which 21 CFR citations appear most frequently in Form 483s that escalated to Warning Letters, with example observations and PDF page numbers?
 - Which establishments have multiple Form 483 inspections or multiple Warning Letters, and which countries have the most escalations?
 - Which OAI inspections escalated to a Warning Letter and a Recall, and which CFRs did FDA cite?
+- Which sites with a 483 later got an injunction, seizure or import refusal?
 
 | | |
 |---|---|
@@ -61,11 +64,13 @@ graph LR
   Establishment -->|RECEIVED_WARNING_LETTER 331| WarningLetter
   Establishment -->|HAD_RECALL 461| Recall
   Inspection -->|RELATED_RECALL 290| Recall
+  Establishment -->|SUBJECT_OF_ACTION 25| ComplianceAction
+  Establishment -->|HAD_IMPORT_REFUSAL 556| ImportRefusal
 ```
 
 `Inspection` nodes carry a `classification` property (`OAI`, `VAI` or `NAI`; `null` where no dashboard match was found).
 
-Node counts in the bundled store: Observation 2,482 · FDACitation 774 · Recall 454 · Inspector 389 · Firm 356 · WarningLetter 334 · CFRCitation 329 · Establishment 303 · Inspection 280 · ReportRecipient 269 · DistrictOffice 41 (6,011 nodes, 8,352 relationships, 22/22 indexes online). Inspection classification: OAI 254 · VAI 5 · NAI 2 · none 19. Of the 1,892 `OFFICIAL_CITATION` links, 1,324 come from the FDA Data Dashboard and 568 from matching observation wording to the FDA citation library.
+Node counts in the bundled store: Observation 2,482 · FDACitation 774 · ImportRefusal 554 · Recall 454 · Inspector 389 · Firm 356 · WarningLetter 334 · CFRCitation 329 · Establishment 303 · Inspection 280 · ReportRecipient 269 · DistrictOffice 41 · ComplianceAction 25 (6,590 nodes, 8,933 relationships, 25/25 indexes online). `ComplianceAction` is 18 injunctions and 7 seizures; 305 of the 334 Warning Letters are `fda_dashboard_confirmed`. Only some sites have an action or refusal, because the Data Dashboard lists only part of the record. Inspection classification: OAI 254 · VAI 5 · NAI 2 · none 19. Of the 1,892 `OFFICIAL_CITATION` links, 1,324 come from the FDA Data Dashboard and 568 from matching observation wording to the FDA citation library.
 
 ### Relate capabilities used
 
@@ -163,7 +168,7 @@ By default the backend opens the `.rl` read-only in-process via the `relate-db` 
 |---|---|
 | Fulltext search across Observations, Form 483s, Warning Letters and Recalls | Semantic (vector) search, hybrid ranking |
 | RelateGraph canvas, FEI expansion, Inspector, PDF viewer with page jumps | Live multi-hop chat agent (free-form questions) |
-| The 6 starter prompts (cached answers) | Follow-up questions in a chat thread |
+| The 7 starter prompts (cached answers) | Follow-up questions in a chat thread |
 | Relate engine popover, MCP server | |
 
 ### Let your coding agent set it up
@@ -243,7 +248,7 @@ OPAQUE_URL=http://127.0.0.1:8484/ python tests/e2e_ui_audit.py
 
 | Path | What |
 |---|---|
-| `data/fda483_demo.rl` | The persistent Relate store (single file, about 86 MiB): 280 inspections, 6,011 nodes, 8,352 relationships, 22 indexes (4 vector, 3 fulltext) |
+| `data/fda483_demo.rl` | The persistent Relate store (single file, about 86 MiB): 280 inspections, 6,590 nodes, 8,933 relationships, 25 indexes (4 vector, 3 fulltext) |
 | `data/sample_pdfs/` | 32 public FDA Form 483 PDFs (about 40 MiB), opened by the Inspector at the cited page |
 | `data/fda_media_urls.json` | Links back to fda.gov for PDFs that are not bundled |
 
