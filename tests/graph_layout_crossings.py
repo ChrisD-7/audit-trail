@@ -101,8 +101,8 @@ def main() -> int:
             failures.append(f"{name}: ortho edge-through-card = {k['throughCard']}")
         if v["throughCard"] != 0:
             failures.append(f"{name}: curved edge-through-card = {v['throughCard']}")
-        if v["crossings"] > max(2 * k["crossings"], k["crossings"] + 2):
-            failures.append(f"{name}: curved crossings {v['crossings']} > 2x ortho {k['crossings']}")
+        if v["crossings"] > c["crossings"]:
+            failures.append(f"{name}: curved crossings {v['crossings']} > classic {c['crossings']}")
     tot = lambda key, m: sum(st[key][m] for _, st in rows)  # noqa: E731
     print(
         f"{'TOTAL':<24}{'':>12} | {tot('classic', 'crossings'):>9}{tot('classic', 'throughCard'):>5}"
@@ -112,7 +112,7 @@ def main() -> int:
     if failures:
         print("FAIL:\n  " + "\n  ".join(failures))
         return 1
-    print("OK: Ortho <= Classic crossings, curved <= ~2x ortho, 0 edge-through-card for both")
+    print("OK: Ortho <= Classic and Curved <= Classic crossings, 0 edge-through-card for both")
     return 0
 
 

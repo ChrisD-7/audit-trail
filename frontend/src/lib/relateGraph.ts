@@ -332,6 +332,45 @@ function evalSegmentedCurveAt(segs: CubicSegment[], u: number): Point2D {
   return evalCubic(segs[idx], scaled - idx)
 }
 
+/** Smooth cubic chain through pts: horizontal end tangents, damped interior tangents. */
+function flowCurve(pts: Point2D[], damp = 0.5): CubicSegment[] {
+  const n = pts.length
+  const tan: Point2D[] = pts.map((p, i) => {
+    if (i === 0) return { x: (pts[1].x - p.x) * 1.5, y: 0 }
+    if (i === n - 1) return { x: (p.x - pts[n - 2].x) * 1.5, y: 0 }
+    const dx = (pts[i + 1].x - pts[i - 1].x) / 2
+    const dy = ((pts[i + 1].y - pts[i - 1].y) / 2) * damp
+    return { x: Math.max(dx, 8), y: dy }
+  })
+  const segs: CubicSegment[] = []
+  for (let i = 0; i + 1 < n; i++) {
+    segs.push({
+      p0: pts[i],
+      cp1: { x: pts[i].x + tan[i].x / 3, y: pts[i].y + tan[i].y / 3 },
+      cp2: { x: pts[i + 1].x - tan[i + 1].x / 3, y: pts[i + 1].y - tan[i + 1].y / 3 },
+      p3: pts[i + 1],
+    })
+  }
+  return segs
+}
+
+function curveHitsCard(segs: CubicSegment[], boxes: CardBox[], pad: number): boolean {
+  const per = 28
+  for (const sg of segs) {
+    for (let i = 0; i <= per; i++) {
+      const t = i / per
+      if (sg === segs[0] && t < 0.05) continue
+      if (sg === segs[segs.length - 1] && t > 0.95) continue
+      const pt = evalCubic(sg, t)
+      for (const b of boxes) {
+        if (Math.abs(pt.x - b.cx) < b.w / 2 + pad && Math.abs(pt.y - b.cy) < b.h / 2 + pad)
+          return true
+      }
+    }
+  }
+  return false
+}
+
 function paintSquareCap(c: CanvasRenderingContext2D, x: number, y: number): void {
   c.fillRect(x - 2.5, y - 2.5, 5, 5)
 }
@@ -1280,10 +1319,13 @@ export class RelateGraphEngine {
     // Clean mode: edges follow the ELK routes while a card still sits where ELK
     // put it; edges touching a dragged / gliding card fall back to live routing.
     let liveEdges: EngineEdge[] = edges
+    const flowItems: Array<{ e: EngineEdge; route: Array<[number, number]> | null }> = []
     if (this.useClean()) {
       const lay = this.cleanLayout!
       const routed: RoutedEdge[] = []
       liveEdges = []
+      const isForward = (a: CardBox, b: CardBox) =>
+        a.cx + a.w / 2 + 12 < b.cx - b.w / 2
       edges.forEach((e, idx) => {
         const route = lay.routes[idx]
         const A = boxes[e.a]
@@ -1297,15 +1339,31 @@ export class RelateGraphEngine {
           Math.hypot(A.cx - pa.x, A.cy - pa.y) < 0.75 &&
           Math.hypot(B.cx - pb.x, B.cy - pb.y) < 0.75
         if (route && settled) {
+          if (this.edgeStyle === 'curved' && isForward(A, B)) {
+            flowItems.push({ e, route })
+            return
+          }
           routed.push({
             e,
             pts: route,
             hot: e.a === focusIndex || e.b === focusIndex,
           })
+        } else if (this.edgeStyle === 'curved' && A && B && isForward(A, B)) {
+          flowItems.push({ e, route: null })
         } else {
           liveEdges.push(e)
         }
       })
+      this.drawFlowEdgesAndChips(
+        c,
+        pal,
+        flowItems,
+        routed,
+        boxes,
+        focusIndex,
+        hasExplicitFocus,
+        labelChips,
+      )
       this.drawRoutedEdgesAndChips(
         c,
         pal,
@@ -1505,6 +1563,137 @@ export class RelateGraphEngine {
       })
     })
     d.stackCenters = JSON.stringify(centers)
+  }
+
+  /**
+   * Clean + Curved: Palantir-style flow. One cubic Bezier per edge, leaving the
+   * source's right-middle anchor and entering the target's left-middle anchor
+   * (all edges of a card share that single anchor, so hubs read as a fan).
+   * Edges that skip layers thread the ELK corridor through 1-2 waypoints. Stroke
+   * width encodes bundle weight. A curve that would touch a card falls back to
+   * the rounded ELK route (still smooth).
+   */
+  private drawFlowEdgesAndChips(
+    c: CanvasRenderingContext2D,
+    pal: Palette,
+    items: Array<{ e: EngineEdge; route: Array<[number, number]> | null }>,
+    routedFallback: RoutedEdge[],
+    boxes: CardBox[],
+    focusIndex: number,
+    hasExplicitFocus: boolean,
+    labelChips: Array<[number, number, number]>,
+  ): void {
+    if (!items.length) return
+    interface Flow {
+      e: EngineEdge
+      segs: CubicSegment[]
+      hot: boolean
+      width: number
+    }
+    const flows: Flow[] = []
+    for (const it of items) {
+      const A = boxes[it.e.a]
+      const B = boxes[it.e.b]
+      const hot = it.e.a === focusIndex || it.e.b === focusIndex
+      const width = Math.min(6, 1.25 + 0.6 * Math.max(0, (it.e.count || 1) - 1))
+      const p0 = { x: A.cx + A.w / 2, y: A.cy }
+      const p3 = { x: B.cx - B.w / 2, y: B.cy }
+      const skips = boxes.some(
+        (b, i) => i !== it.e.a && i !== it.e.b && b.cx > p0.x + 4 && b.cx < p3.x - 4,
+      )
+      const r: Array<[number, number]> = []
+      for (const q of it.route ?? []) {
+        const l = r[r.length - 1]
+        if (!l || Math.hypot(l[0] - q[0], l[1] - q[1]) > 0.5) r.push(q)
+      }
+      // Waypoint ladder taken from the ELK corridor: interior horizontal
+      // runs only, then every interior run (vertical jogs too).
+      const mids = (horizOnly: boolean): Point2D[] => {
+        const out: Point2D[] = []
+        for (let i = 1; i + 2 < r.length; i++) {
+          const horiz = Math.abs(r[i][1] - r[i + 1][1]) < 0.5
+          if (horizOnly && !horiz) continue
+          const mx = (r[i][0] + r[i + 1][0]) / 2
+          const my = (r[i][1] + r[i + 1][1]) / 2
+          const prev = out[out.length - 1]
+          if (mx > p0.x + 8 && mx < p3.x - 8 && (!prev || mx > prev.x + 6)) {
+            out.push({ x: mx, y: my })
+          }
+        }
+        if (out.length > 4) {
+          return [0, 1, 2, 3].map((k) => out[Math.round((k * (out.length - 1)) / 3)])
+        }
+        return out
+      }
+      const ladder: Point2D[][] = [[]]
+      if (r.length) {
+        if (skips) ladder.push(mids(true))
+        ladder.push(mids(false))
+      }
+      let segs: CubicSegment[] | null = null
+      for (const way of ladder) {
+        for (const damp of [0.5, 0]) {
+          const cand = flowCurve([p0, ...way, p3], damp)
+          if (!curveHitsCard(cand, boxes, 5)) {
+            segs = cand
+            break
+          }
+        }
+        if (segs) break
+      }
+      if (!segs) {
+        if (it.route) routedFallback.push({ e: it.e, pts: it.route, hot })
+        else segs = flowCurve([p0, p3])
+        if (!segs) continue
+      }
+      flows.push({ e: it.e, segs, hot, width })
+    }
+
+    // Heavy bundles underneath, thin edges on top, hot edges last.
+    const ordered = [...flows].sort(
+      (a, b) => Number(a.hot) - Number(b.hot) || b.width - a.width,
+    )
+    ordered.forEach((f) => {
+      const stroke = f.hot ? (hasExplicitFocus ? pal.edgeHot : pal.ink) : pal.edgeMuted
+      c.strokeStyle = stroke
+      c.globalAlpha = f.hot ? 0.95 : 0.6
+      c.lineWidth = f.hot ? f.width + 0.7 : f.width
+      c.lineCap = 'round'
+      c.beginPath()
+      c.moveTo(f.segs[0].p0.x, f.segs[0].p0.y)
+      f.segs.forEach((sg) =>
+        c.bezierCurveTo(sg.cp1.x, sg.cp1.y, sg.cp2.x, sg.cp2.y, sg.p3.x, sg.p3.y),
+      )
+      c.stroke()
+      c.lineCap = 'butt'
+      const last = f.segs[f.segs.length - 1]
+      c.fillStyle = stroke
+      c.globalAlpha = f.hot ? 0.95 : 0.8
+      paintArrowhead(
+        c,
+        last.p3.x,
+        last.p3.y,
+        Math.atan2(last.p3.y - last.cp2.y, last.p3.x - last.cp2.x),
+      )
+      c.globalAlpha = 1
+    })
+
+    this.paintEdgeChips(
+      c,
+      pal,
+      ordered.map((f) => ({
+        rel: chipLabel(f.e),
+        bundle: `${f.e.a}|${f.e.rel}`,
+        hot: f.hot,
+        candidates: [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7].map((u) =>
+          evalSegmentedCurveAt(f.segs, u),
+        ),
+        hitsOther: () => false,
+      })),
+      boxes,
+      labelChips,
+      hasExplicitFocus,
+    )
   }
 
   /**
