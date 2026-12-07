@@ -1,3 +1,14 @@
+import {
+  analyzeGeometry,
+  collapseFanout,
+  computeCleanLayout,
+  type GeometryStats,
+  type GraphLayoutMode,
+  type LayoutResult,
+  type StackInfo,
+  type ViewEdge,
+  type ViewNode,
+} from './graphLayout'
 import type {
   GraphPayload,
   NormalizedGraphEdge,
@@ -231,6 +242,18 @@ export function normalizeGraphPayload(payload?: GraphPayload | null): {
 }
 
 export type GraphEdgeStyle = 'curved' | 'ortho'
+export type { GraphLayoutMode } from './graphLayout'
+
+interface EngineEdge {
+  a: number
+  b: number
+  rel: string
+  count?: number
+}
+
+function chipLabel(e: EngineEdge): string {
+  return e.count && e.count > 1 && e.rel ? `${e.rel} ×${e.count}` : e.rel
+}
 
 interface Point2D {
   x: number
@@ -252,7 +275,7 @@ interface CubicSegment {
 }
 
 interface EdgeState {
-  e: { a: number; b: number; rel: string }
+  e: EngineEdge
   A: CardBox
   B: CardBox
   hz: boolean
@@ -264,9 +287,15 @@ interface EdgeState {
   S: Array<[number, number, number, number]>
 }
 
+interface RoutedEdge {
+  e: EngineEdge
+  pts: Array<[number, number]>
+  hot: boolean
+}
+
 interface CurvedEdgeState {
   idx: number
-  e: { a: number; b: number; rel: string }
+  e: EngineEdge
   A: CardBox
   B: CardBox
   hz: boolean
@@ -332,8 +361,20 @@ export class RelateGraphEngine {
   private stage: HTMLElement
   private ctx: CanvasRenderingContext2D
 
-  private nodes: Array<NormalizedGraphNode & { displayName: string }> = []
-  private edges: Array<{ a: number; b: number; rel: string }> = []
+  private srcNodes: NormalizedGraphNode[] = []
+  private srcEdges: NormalizedGraphEdge[] = []
+  private nodes: Array<ViewNode & { displayName: string }> = []
+  private layoutMode: GraphLayoutMode = 'clean'
+  private collapseEnabled = true
+  private expanded: Set<string> = new Set()
+  private stacks: Map<string, StackInfo> = new Map()
+  private memberToStack: Map<string, string> = new Map()
+  private cleanLayout: LayoutResult | null = null
+  private cleanFailed = false
+  private layoutToken = 0
+  private layoutPromise: Promise<void> = Promise.resolve()
+  private chipBundles: Set<string> = new Set()
+  private edges: Array<EngineEdge> = []
   private birth: Record<string, number> = {}
   private target: Record<string, Point2D> = {}
   private drawn: Record<string, Point2D> = {}
@@ -386,6 +427,7 @@ export class RelateGraphEngine {
 
     if (document.fonts?.ready) {
       void document.fonts.ready.then(() => {
+        if (this.layoutMode === 'clean' && this.nodes.length) this.requestCleanLayout()
         this.fit()
         this.scheduleDraw()
       })
@@ -404,6 +446,14 @@ export class RelateGraphEngine {
   setSelectedKey(key: string | null): void {
     if (this.selectedKey === key) return
     this.selectedKey = key
+    const stackKey = key ? this.memberToStack.get(key) : undefined
+    if (stackKey && !this.expanded.has(stackKey)) {
+      // Selecting a card hidden inside a stack reveals it.
+      this.expanded.add(stackKey)
+      this.pinned = {}
+      this.rebuildView()
+      return
+    }
     this.scheduleDraw()
   }
 
@@ -592,6 +642,7 @@ export class RelateGraphEngine {
     displayName: string
     type: string
     properties?: Record<string, unknown>
+    stack?: StackInfo
   }): {
     w: number
     h: number
@@ -606,7 +657,8 @@ export class RelateGraphEngine {
       c.font = `600 10px ${FONT_SANS}`
       typeW += 6 + c.measureText(cls).width + 10
     }
-    return { w: Math.max(108, Math.max(nameW, typeW) + 46), h: 46 }
+    const badge = node.stack ? 40 : 0
+    return { w: Math.max(108, Math.max(nameW, typeW) + 46 + badge), h: 46 }
   }
 
   resize(): void {
@@ -627,20 +679,49 @@ export class RelateGraphEngine {
     edges: NormalizedGraphEdge[],
     selectedKey?: string | null,
   ): void {
+    const prevKeys = new Set(this.srcNodes.map((n) => n.key))
+    const nextKeys = new Set(nodes.map((n) => n.key))
+    const sameGraph =
+      prevKeys.size === nextKeys.size && nodes.every((n) => prevKeys.has(n.key))
+    if (!sameGraph) {
+      this.pinned = {}
+      this.expanded = new Set()
+    }
+    this.srcNodes = nodes
+    this.srcEdges = edges
+    if (selectedKey !== undefined) {
+      this.selectedKey = selectedKey
+    }
+    this.rebuildView()
+  }
+
+  /** Rebuild the drawn graph (collapse + edge index) from the source data. */
+  private rebuildView(): void {
     const now = performance.now()
     const nextBirth: Record<string, number> = {}
     const nextDrawn: Record<string, Point2D> = {}
 
-    const prevKeys = new Set(this.nodes.map((n) => n.key))
-    const nextKeys = new Set(nodes.map((n) => n.key))
-    const sameGraph =
-      prevKeys.size === nextKeys.size &&
-      nodes.every((n) => prevKeys.has(n.key))
-    if (!sameGraph) {
-      this.pinned = {}
+    let viewNodes: ViewNode[] = this.srcNodes
+    let viewEdges: ViewEdge[] = this.srcEdges
+    this.stacks = new Map()
+    this.memberToStack = new Map()
+    if (this.layoutMode === 'clean' && this.collapseEnabled) {
+      let v = collapseFanout(this.srcNodes, this.srcEdges, this.expanded)
+      // A selected member inside a collapsed stack must stay visible.
+      const hidden = this.selectedKey
+        ? v.memberToStack.get(this.selectedKey)
+        : undefined
+      if (hidden && !v.stacks.get(hidden)?.expanded) {
+        this.expanded.add(hidden)
+        v = collapseFanout(this.srcNodes, this.srcEdges, this.expanded)
+      }
+      viewNodes = v.nodes
+      viewEdges = v.edges
+      this.stacks = v.stacks
+      this.memberToStack = v.memberToStack
     }
 
-    this.nodes = nodes.map((n) => {
+    this.nodes = viewNodes.map((n) => {
       const birthTime = this.birth[n.key] ?? now
       nextBirth[n.key] = birthTime
       if (this.drawn[n.key]) {
@@ -648,7 +729,7 @@ export class RelateGraphEngine {
       }
       return {
         ...n,
-        displayName: compactCardLabel(n.name, 26),
+        displayName: n.stack ? n.name : compactCardLabel(n.name, 26),
       }
     })
     this.birth = nextBirth
@@ -661,27 +742,212 @@ export class RelateGraphEngine {
 
     const edgeSeen = new Set<string>()
     this.edges = []
-    for (const e of edges) {
+    for (const e of viewEdges) {
       const a = indexOf[e.a]
       const b = indexOf[e.b]
       if (a === undefined || b === undefined) continue
       const sig = `${a}|${b}|${e.rel}`
       if (edgeSeen.has(sig)) continue
       edgeSeen.add(sig)
-      this.edges.push({ a, b, rel: e.rel || '' })
+      this.edges.push({ a, b, rel: e.rel || '', count: e.count })
     }
 
-    if (selectedKey !== undefined) {
-      this.selectedKey = selectedKey
-    } else if (this.selectedKey && !(this.selectedKey in indexOf)) {
+    if (this.selectedKey && !(this.selectedKey in indexOf)) {
       this.selectedKey = null
     }
 
     this.userZoom = 1
     this.panX = 0
     this.panY = 0
+    this.cleanLayout = null
+    this.cleanFailed = false
+    if (this.layoutMode === 'clean') {
+      this.requestCleanLayout()
+    } else {
+      this.layoutToken++
+      this.layoutPromise = Promise.resolve()
+    }
     this.fit()
     this.scheduleDraw()
+  }
+
+  private requestCleanLayout(): void {
+    const token = ++this.layoutToken
+    const input = {
+      nodes: this.nodes.map((nd) => ({ type: nd.type, ...this.nodeSize(nd) })),
+      edges: this.edges.map((e) => ({ a: e.a, b: e.b })),
+    }
+    this.layoutPromise = computeCleanLayout(input)
+      .then((res) => {
+        if (token !== this.layoutToken) return
+        this.cleanLayout = res
+        this.fit()
+        // Layout changes are instant (routes match the cards), no glide.
+        this.nodes.forEach((nd) => {
+          const t = this.target[nd.key]
+          if (t) this.drawn[nd.key] = { ...t }
+        })
+        this.scheduleDraw()
+      })
+      .catch(() => {
+        if (token !== this.layoutToken) return
+        this.cleanFailed = true
+        this.fit()
+        this.scheduleDraw()
+      })
+  }
+
+  /**
+   * Headless measurement used by the layout tests: lays the graph out in the
+   * given mode, runs the real edge renderer against a recording context and
+   * counts edge-edge crossings and edge-through-card hits.
+   */
+  static async measure(
+    nodes: NormalizedGraphNode[],
+    edges: NormalizedGraphEdge[],
+    mode: GraphLayoutMode,
+    opts: { style?: GraphEdgeStyle; collapse?: boolean } = {},
+  ): Promise<GeometryStats> {
+    const canvas = document.createElement('canvas')
+    const stage = document.createElement('div')
+    Object.defineProperty(stage, 'clientWidth', { value: 1600 })
+    Object.defineProperty(stage, 'clientHeight', { value: 900 })
+    const eng = new RelateGraphEngine(canvas, stage)
+    try {
+      eng.reducedMotion = true
+      eng.edgeStyle = opts.style ?? 'curved'
+      eng.collapseEnabled = opts.collapse !== false
+      eng.layoutMode = mode
+      eng.setData(nodes, edges)
+      await eng.layoutReady()
+      if (mode === 'clean' && eng.cleanFailed) throw new Error('ELK layout failed')
+
+      const real = eng.ctx
+      const lines: Array<Array<[number, number]>> = []
+      let cur: Array<[number, number]> = []
+      const sample = (
+        from: [number, number],
+        pts: number[],
+      ): Array<[number, number]> => {
+        const out: Array<[number, number]> = []
+        const n = 24
+        for (let i = 1; i <= n; i++) {
+          const t = i / n
+          const mt = 1 - t
+          if (pts.length === 6) {
+            out.push([
+              mt ** 3 * from[0] + 3 * mt * mt * t * pts[0] + 3 * mt * t * t * pts[2] + t ** 3 * pts[4],
+              mt ** 3 * from[1] + 3 * mt * mt * t * pts[1] + 3 * mt * t * t * pts[3] + t ** 3 * pts[5],
+            ])
+          } else {
+            out.push([
+              mt * mt * from[0] + 2 * mt * t * pts[0] + t * t * pts[2],
+              mt * mt * from[1] + 2 * mt * t * pts[1] + t * t * pts[3],
+            ])
+          }
+        }
+        return out
+      }
+      const rec = new Proxy(real, {
+        get(target, prop) {
+          const val = Reflect.get(target, prop, target)
+          if (typeof val !== 'function') return val
+          return (...args: number[]) => {
+            switch (prop) {
+              case 'beginPath':
+                cur = []
+                break
+              case 'moveTo':
+                cur = [[args[0], args[1]]]
+                break
+              case 'lineTo':
+                cur.push([args[0], args[1]])
+                break
+              case 'bezierCurveTo':
+              case 'quadraticCurveTo':
+                if (cur.length) cur.push(...sample(cur[cur.length - 1], args))
+                break
+              case 'stroke':
+                if (cur.length >= 2) lines.push(cur)
+                cur = []
+                break
+              default:
+            }
+            return (val as (...a: number[]) => unknown).apply(target, args)
+          }
+        },
+        set(target, prop, value) {
+          return Reflect.set(target, prop, value, target)
+        },
+      })
+      eng.ctx = rec
+      eng.draw(performance.now())
+      eng.ctx = real
+      return analyzeGeometry(eng.lastBoxes, lines)
+    } finally {
+      eng.destroy()
+    }
+  }
+
+  /** Resolves once the current layout (if async) has been applied. */
+  async layoutReady(): Promise<void> {
+    for (;;) {
+      const current = this.layoutPromise
+      await current
+      if (current === this.layoutPromise) return
+    }
+  }
+
+  getLayoutMode(): GraphLayoutMode {
+    return this.layoutMode
+  }
+
+  setLayoutMode(mode: GraphLayoutMode): void {
+    if (this.layoutMode === mode) return
+    this.layoutMode = mode
+    this.pinned = {}
+    if (this.srcNodes.length) this.rebuildView()
+  }
+
+  isStackNode(node: { key: string } | null | undefined): boolean {
+    return Boolean(node && this.stacks.has(node.key))
+  }
+
+  /** Expand or collapse a fan-out stack card. */
+  toggleStack(key: string): boolean {
+    if (!this.stacks.has(key)) return false
+    if (this.expanded.has(key)) this.expanded.delete(key)
+    else this.expanded.add(key)
+    this.pinned = {}
+    this.rebuildView()
+    return true
+  }
+
+  private useClean(): boolean {
+    return this.layoutMode === 'clean' && this.cleanLayout !== null
+  }
+
+  private cleanWorld(): ReturnType<RelateGraphEngine['computeWorldLayout']> {
+    const lay = this.cleanLayout!
+    let minX = Infinity
+    let maxX = -Infinity
+    let minY = Infinity
+    let maxY = -Infinity
+    this.nodes.forEach((nd, i) => {
+      const p = lay.positions[i]
+      const s = this.nodeSize(nd)
+      minX = Math.min(minX, p.x - s.w / 2)
+      maxX = Math.max(maxX, p.x + s.w / 2)
+      minY = Math.min(minY, p.y - s.h / 2)
+      maxY = Math.max(maxY, p.y + s.h / 2)
+    })
+    return {
+      positions: lay.positions,
+      minX: minX - 48,
+      maxX: maxX + 48,
+      minY: minY - 48,
+      maxY: maxY + 48,
+    }
   }
 
   private computeWorldLayout(): {
@@ -886,7 +1152,7 @@ export class RelateGraphEngine {
 
   fit(): void {
     if (!this.width || !this.height || !this.nodes.length) return
-    const lay = this.computeWorldLayout()
+    const lay = this.useClean() ? this.cleanWorld() : this.computeWorldLayout()
 
     const nextTarget: Record<string, Point2D> = {}
     let minX = Infinity
@@ -955,6 +1221,11 @@ export class RelateGraphEngine {
     c.fillRect(0, 0, W, H)
 
     if (!nodes.length) return
+    // Clean layout is async: show the stage empty until ELK has answered.
+    if (this.layoutMode === 'clean' && !this.cleanLayout && !this.cleanFailed) {
+      return
+    }
+    this.chipBundles = new Set()
 
     c.textAlign = 'center'
     c.save()
@@ -1006,26 +1277,67 @@ export class RelateGraphEngine {
     const hasExplicitFocus =
       draggingIdx >= 0 || hoveredIdx >= 0 || selectedIdx >= 0
 
-    if (this.edgeStyle === 'curved') {
-      this.drawCurvedEdgesAndChips(
+    // Clean mode: edges follow the ELK routes while a card still sits where ELK
+    // put it; edges touching a dragged / gliding card fall back to live routing.
+    let liveEdges: EngineEdge[] = edges
+    if (this.useClean()) {
+      const lay = this.cleanLayout!
+      const routed: RoutedEdge[] = []
+      liveEdges = []
+      edges.forEach((e, idx) => {
+        const route = lay.routes[idx]
+        const A = boxes[e.a]
+        const B = boxes[e.b]
+        const pa = lay.positions[e.a]
+        const pb = lay.positions[e.b]
+        const settled =
+          route &&
+          A &&
+          B &&
+          Math.hypot(A.cx - pa.x, A.cy - pa.y) < 0.75 &&
+          Math.hypot(B.cx - pb.x, B.cy - pb.y) < 0.75
+        if (route && settled) {
+          routed.push({
+            e,
+            pts: route,
+            hot: e.a === focusIndex || e.b === focusIndex,
+          })
+        } else {
+          liveEdges.push(e)
+        }
+      })
+      this.drawRoutedEdgesAndChips(
         c,
         pal,
-        edges,
+        routed,
         boxes,
-        focusIndex,
         hasExplicitFocus,
         labelChips,
       )
-    } else {
-      this.drawOrthoEdgesAndChips(
-        c,
-        pal,
-        edges,
-        boxes,
-        focusIndex,
-        hasExplicitFocus,
-        labelChips,
-      )
+    }
+
+    if (liveEdges.length) {
+      if (this.edgeStyle === 'curved') {
+        this.drawCurvedEdgesAndChips(
+          c,
+          pal,
+          liveEdges,
+          boxes,
+          focusIndex,
+          hasExplicitFocus,
+          labelChips,
+        )
+      } else {
+        this.drawOrthoEdgesAndChips(
+          c,
+          pal,
+          liveEdges,
+          boxes,
+          focusIndex,
+          hasExplicitFocus,
+          labelChips,
+        )
+      }
     }
 
     // Paint node cards with 260ms quantized entry animation (hovered/selected on top)
@@ -1069,6 +1381,19 @@ export class RelateGraphEngine {
       c.globalAlpha = q
       c.translate(cx, cy)
       c.scale(sc, sc)
+
+      if (nd.stack && !nd.stack.expanded) {
+        // Two faux cards peeking above the main card read as a stack.
+        for (const k of [2, 1]) {
+          c.fillStyle = pal.s2
+          c.strokeStyle = pal.line
+          c.lineWidth = 1
+          c.beginPath()
+          c.roundRect(-w / 2 + k * 5, -h / 2 - k * 4, w - k * 10, h, 8)
+          c.fill()
+          c.stroke()
+        }
+      }
 
       c.fillStyle = isSelected || isDragging ? pal.brandSoft : pal.s2
       c.beginPath()
@@ -1129,20 +1454,184 @@ export class RelateGraphEngine {
         c.fillStyle = tagColor
         c.fillText(cls, tagX + 5, 13)
       }
+      if (nd.stack) {
+        // Count badge (brand outline while the stack is expanded).
+        const txt = `×${nd.stack.count}`
+        c.font = `600 11px ${FONT_SANS}`
+        const bw = c.measureText(txt).width + 14
+        const bx = w / 2 - 10 - bw
+        c.fillStyle = pal.bg
+        c.beginPath()
+        c.roundRect(bx, -10, bw, 20, 10)
+        c.fill()
+        c.strokeStyle = nd.stack.expanded ? pal.brand : pal.line
+        c.lineWidth = 1
+        c.beginPath()
+        c.roundRect(bx + 0.5, -9.5, bw - 1, 19, 10)
+        c.stroke()
+        c.fillStyle = nd.stack.expanded ? pal.brand : pal.ink
+        c.textAlign = 'center'
+        c.fillText(txt, bx + bw / 2, 4)
+      }
       c.textAlign = 'center'
       c.restore()
     })
 
     c.restore()
+    this.publishState(boxes)
     if (animating || moving) {
       this.scheduleDraw()
     }
   }
 
+  /** Expose layout state on the canvas element (read by the E2E audit). */
+  private publishState(boxes: CardBox[]): void {
+    const d = this.canvas.dataset
+    d.layoutMode = this.layoutMode
+    d.viewNodes = String(this.nodes.length)
+    d.stackCount = String(this.stacks.size)
+    d.collapsedStacks = String(
+      [...this.stacks.values()].filter((st) => !st.expanded).length,
+    )
+    const total = this.scale * this.userZoom
+    const centers: Array<{ key: string; x: number; y: number }> = []
+    this.nodes.forEach((nd, i) => {
+      if (!nd.stack) return
+      centers.push({
+        key: nd.key,
+        x: this.panX + boxes[i].cx * total,
+        y: this.panY + boxes[i].cy * total,
+      })
+    })
+    d.stackCenters = JSON.stringify(centers)
+  }
+
+  private drawRoutedEdgesAndChips(
+    c: CanvasRenderingContext2D,
+    pal: Palette,
+    routed: RoutedEdge[],
+    boxes: CardBox[],
+    hasExplicitFocus: boolean,
+    labelChips: Array<[number, number, number]>,
+  ): void {
+    if (!routed.length) return
+    const curved = this.edgeStyle === 'curved'
+    const clean = routed.map((r) => {
+      const pts: Array<[number, number]> = []
+      for (const p of r.pts) {
+        const last = pts[pts.length - 1]
+        if (!last || Math.hypot(last[0] - p[0], last[1] - p[1]) > 0.5) pts.push(p)
+      }
+      return { ...r, pts }
+    })
+    const ordered = [...clean].sort((a, b) => Number(a.hot) - Number(b.hot))
+
+    ordered.forEach((r) => {
+      const pts = r.pts
+      if (pts.length < 2) return
+      const stroke = r.hot
+        ? hasExplicitFocus
+          ? curved
+            ? pal.edgeHot
+            : pal.brand
+          : pal.ink
+        : curved
+          ? pal.edgeMuted
+          : pal.mute
+      c.strokeStyle = stroke
+      c.globalAlpha = r.hot ? (curved ? 0.94 : 0.9) : curved ? 0.65 : 0.45
+      c.lineWidth = r.hot ? (curved ? 1.6 : 1.5) : 1.25
+      c.lineJoin = 'miter'
+      c.beginPath()
+      c.moveTo(pts[0][0], pts[0][1])
+      for (let i = 1; i < pts.length - 1; i++) {
+        const [px, py] = pts[i - 1]
+        const [cx, cy] = pts[i]
+        const [nx, ny] = pts[i + 1]
+        const d1 = Math.hypot(cx - px, cy - py)
+        const d2 = Math.hypot(nx - cx, ny - cy)
+        const rr = curved ? Math.min(14, d1 / 2, d2 / 2) : 0
+        if (rr < 0.5) {
+          c.lineTo(cx, cy)
+        } else {
+          c.lineTo(cx - ((cx - px) / d1) * rr, cy - ((cy - py) / d1) * rr)
+          c.quadraticCurveTo(
+            cx,
+            cy,
+            cx + ((nx - cx) / d2) * rr,
+            cy + ((ny - cy) / d2) * rr,
+          )
+        }
+      }
+      const end = pts[pts.length - 1]
+      c.lineTo(end[0], end[1])
+      c.stroke()
+      c.fillStyle = stroke
+      if (curved) {
+        const prev = pts[pts.length - 2]
+        paintArrowhead(c, end[0], end[1], Math.atan2(end[1] - prev[1], end[0] - prev[0]))
+      } else {
+        paintSquareCap(c, end[0], end[1])
+        paintSquareCap(c, pts[0][0], pts[0][1])
+      }
+      c.globalAlpha = 1
+    })
+
+    const segsOf = (pts: Array<[number, number]>) => {
+      const out: Array<[number, number, number, number]> = []
+      for (let i = 0; i + 1 < pts.length; i++) {
+        out.push([pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]])
+      }
+      return out
+    }
+    const allSegs = ordered.map((r) => ({ r, S: segsOf(r.pts) }))
+
+    this.paintEdgeChips(
+      c,
+      pal,
+      allSegs.map(({ r, S }) => {
+        const label = chipLabel(r.e)
+        const cand: Array<{ x: number; y: number; len: number }> = []
+        const twApprox = label.length * 6
+        S.forEach((sg) => {
+          const len = Math.abs(sg[2] - sg[0])
+          if (Math.abs(sg[3] - sg[1]) > 0.5 || len < twApprox + 28) return
+          for (const f of [0.5, 0.36, 0.64, 0.24, 0.76]) {
+            cand.push({ x: sg[0] + (sg[2] - sg[0]) * f, y: sg[1], len })
+          }
+        })
+        cand.sort((p, q) => q.len - p.len)
+        return {
+          rel: label,
+          bundle: `${r.e.a}|${r.e.rel}`,
+          hot: r.hot,
+          candidates: cand.map(({ x, y }) => ({ x, y })),
+          hitsOther: (x: number, y: number, half: number) =>
+            allSegs.some(
+              (o) =>
+                o.r !== r &&
+                o.S.some((sg) =>
+                  Math.abs(sg[3] - sg[1]) < 0.5
+                    ? Math.abs(sg[1] - y) < 12 &&
+                      Math.max(sg[0], sg[2]) > x - half &&
+                      Math.min(sg[0], sg[2]) < x + half
+                    : Math.abs(sg[0] - x) < half + 3 &&
+                      Math.max(sg[1], sg[3]) > y - 11 &&
+                      Math.min(sg[1], sg[3]) < y + 11,
+                ),
+            ),
+        }
+      }),
+      boxes,
+      labelChips,
+      hasExplicitFocus,
+    )
+  }
+
   private drawCurvedEdgesAndChips(
     c: CanvasRenderingContext2D,
     pal: Palette,
-    edges: Array<{ a: number; b: number; rel: string }>,
+    edges: Array<EngineEdge>,
     boxes: CardBox[],
     focusIndex: number,
     hasExplicitFocus: boolean,
@@ -1329,7 +1818,8 @@ export class RelateGraphEngine {
       c,
       pal,
       orderedStates.map((st) => ({
-        rel: st.e.rel,
+        rel: chipLabel(st.e),
+        bundle: `${st.e.a}|${st.e.rel}`,
         hot: st.hot,
         candidates: CHIP_SAMPLE_FRACTIONS.map((u) =>
           evalSegmentedCurveAt(st.segs, u),
@@ -1345,7 +1835,7 @@ export class RelateGraphEngine {
   private drawOrthoEdgesAndChips(
     c: CanvasRenderingContext2D,
     pal: Palette,
-    edges: Array<{ a: number; b: number; rel: string }>,
+    edges: Array<EngineEdge>,
     boxes: CardBox[],
     focusIndex: number,
     hasExplicitFocus: boolean,
@@ -1618,7 +2108,7 @@ export class RelateGraphEngine {
       pal,
       orderedStates.map((st) => {
         const cand: Array<{ x: number; y: number; len: number }> = []
-        const twApprox = st.e.rel.length * 6
+        const twApprox = chipLabel(st.e).length * 6
         st.S.forEach((sg) => {
           const isH = sg[1] === sg[3]
           const len = Math.abs(isH ? sg[2] - sg[0] : sg[3] - sg[1])
@@ -1630,7 +2120,8 @@ export class RelateGraphEngine {
         cand.sort((p, q) => q.len - p.len)
 
         return {
-          rel: st.e.rel,
+          rel: chipLabel(st.e),
+          bundle: `${st.e.a}|${st.e.rel}`,
           hot: st.hot,
           candidates: cand.map(({ x, y }) => ({ x, y })),
           hitsOther: (x: number, y: number, half: number) =>
@@ -1661,6 +2152,7 @@ export class RelateGraphEngine {
     pal: Palette,
     items: Array<{
       rel: string
+      bundle?: string
       hot: boolean
       candidates: Point2D[]
       hitsOther: (x: number, y: number, half: number) => boolean
@@ -1672,6 +2164,9 @@ export class RelateGraphEngine {
     const chipOrder = [...items].sort((a, b) => Number(b.hot) - Number(a.hot))
     chipOrder.forEach((item) => {
       if (!item.rel || !item.candidates.length) return
+      // Clean mode: one chip per (source, rel type) bundle; hot chips always show.
+      const dedupe = this.layoutMode === 'clean' && item.bundle !== undefined
+      if (dedupe && !item.hot && this.chipBundles.has(item.bundle!)) return
       c.font = `500 10px ${FONT_SANS}`
       const tw = c.measureText(item.rel).width
       const half = tw / 2 + 7
@@ -1696,6 +2191,7 @@ export class RelateGraphEngine {
       if (!at) return
 
       labelChips.push([at.x, at.y, tw])
+      if (dedupe) this.chipBundles.add(item.bundle!)
       c.fillStyle = pal.bg
       c.beginPath()
       c.roundRect(at.x - tw / 2 - 6, at.y - 8.5, tw + 12, 17, 4)
@@ -1715,5 +2211,22 @@ export class RelateGraphEngine {
       c.textAlign = 'center'
       c.fillText(item.rel, at.x, at.y + 3.5)
     })
+  }
+}
+
+// Test hook: `?graphstats=1` exposes layout metrics to the browser test suite.
+if (
+  typeof window !== 'undefined' &&
+  new URLSearchParams(window.location.search).has('graphstats')
+) {
+  ;(window as unknown as Record<string, unknown>).__relateGraphStats = {
+    measure: (
+      payload: GraphPayload,
+      mode: GraphLayoutMode,
+      opts?: { style?: GraphEdgeStyle; collapse?: boolean },
+    ) => {
+      const g = normalizeGraphPayload(payload)
+      return RelateGraphEngine.measure(g.nodes, g.edges, mode, opts)
+    },
   }
 }

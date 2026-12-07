@@ -234,10 +234,16 @@ python -m pytest tests/ -q          # unit and live-store tests; needs the demo 
 
 The live tests read `RELATE_HTTP_URL` (default `http://127.0.0.1:7481`, the demo's default Relate HTTP port); set it if you changed `RELATE_HTTP_PORT`, for example `RELATE_HTTP_URL=http://127.0.0.1:7500 python -m pytest tests/ -q`.
 
-Browser E2E audit (24 checks; needs `python -m pip install playwright && python -m playwright install chromium`, which downloads a browser, ~150 MB):
+Browser E2E audit (28 checks; needs `python -m pip install playwright && python -m playwright install chromium`, which downloads a browser, ~150 MB):
 
 ```bash
 OPAQUE_URL=http://127.0.0.1:8484/ python tests/e2e_ui_audit.py
+```
+
+Graph layout quality check (same Playwright setup): lays out the FEI graph for one establishment and the 7 preset answers in Classic and Clean mode, prints edge-crossing and edge-through-card counts, and fails if Clean is worse than Classic or draws an edge through a card:
+
+```bash
+OPAQUE_URL=http://127.0.0.1:8484/ python tests/graph_layout_crossings.py
 ```
 
 ### Optional: hosting

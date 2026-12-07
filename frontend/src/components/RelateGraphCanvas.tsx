@@ -11,8 +11,29 @@ import {
   RelateGraphEngine,
   toneForLabel,
   type GraphEdgeStyle,
+  type GraphLayoutMode,
 } from '../lib/relateGraph'
 import type { NormalizedGraphEdge, NormalizedGraphNode } from '../types/api'
+
+const LAYOUT_MODE_KEY = 'opaque.graphLayoutMode'
+
+function readStoredLayoutMode(): GraphLayoutMode {
+  try {
+    return window.localStorage.getItem(LAYOUT_MODE_KEY) === 'classic'
+      ? 'classic'
+      : 'clean'
+  } catch {
+    return 'clean'
+  }
+}
+
+function storeLayoutMode(mode: GraphLayoutMode): void {
+  try {
+    window.localStorage.setItem(LAYOUT_MODE_KEY, mode)
+  } catch {
+    /* storage unavailable: choice just is not remembered */
+  }
+}
 
 interface RelateGraphCanvasProps {
   nodes: NormalizedGraphNode[]
@@ -44,6 +65,8 @@ export function RelateGraphCanvas({
   const [panning, setPanning] = useState(false)
   const [hasMovedNodes, setHasMovedNodes] = useState(false)
   const [edgeStyle, setEdgeStyle] = useState<GraphEdgeStyle>('curved')
+  const [layoutMode, setLayoutMode] = useState<GraphLayoutMode>(readStoredLayoutMode)
+  const layoutModeRef = useRef<GraphLayoutMode>(layoutMode)
   const selectedKeyRef = useRef<string | null>(selectedKey)
   const pointerStateRef = useRef<{
     active: boolean
@@ -75,6 +98,7 @@ export function RelateGraphCanvas({
     if (!canvas || !stage) return
 
     const engine = new RelateGraphEngine(canvas, stage)
+    engine.setLayoutMode(layoutModeRef.current)
     engineRef.current = engine
 
     const handleWheel = (e: WheelEvent) => {
@@ -105,6 +129,14 @@ export function RelateGraphCanvas({
   useEffect(() => {
     engineRef.current?.setEdgeStyle(edgeStyle)
   }, [edgeStyle])
+
+  useEffect(() => {
+    layoutModeRef.current = layoutMode
+    if (engineRef.current?.getLayoutMode() !== layoutMode) {
+      engineRef.current?.setLayoutMode(layoutMode)
+      setHasMovedNodes(false)
+    }
+  }, [layoutMode])
 
   const typeLegend = useMemo(() => {
     const counts = new Map<string, number>()
@@ -215,7 +247,14 @@ export function RelateGraphCanvas({
     setPanning(false)
 
     if (wasClick && engine) {
-      onSelectNode(clickedNode ?? engine.hitTest(e.clientX, e.clientY))
+      const node = clickedNode ?? engine.hitTest(e.clientX, e.clientY)
+      if (node && engine.isStackNode(node)) {
+        // Fan-out stack card: click expands / collapses instead of inspecting.
+        engine.toggleStack(node.key)
+        setHasMovedNodes(false)
+        return
+      }
+      onSelectNode(node)
     }
   }
 
@@ -343,6 +382,26 @@ export function RelateGraphCanvas({
           </button>
           <button
             type="button"
+            onClick={() => {
+              const next: GraphLayoutMode = layoutMode === 'clean' ? 'classic' : 'clean'
+              storeLayoutMode(next)
+              setLayoutMode(next)
+            }}
+            aria-label={`Graph layout: ${layoutMode === 'clean' ? 'Clean' : 'Classic'}. Click to switch.`}
+            aria-pressed={layoutMode === 'clean'}
+            data-testid="graph-layout-toggle"
+            data-layout-mode={layoutMode}
+            title="Clean: crossing-minimised layered layout with grouped fan-outs. Classic: original layout."
+            className={`px-2.5 py-1.5 text-[12px] font-medium border-l border-[var(--line)] inline-flex items-center cursor-pointer transition-colors ${
+              layoutMode === 'clean'
+                ? 'text-[var(--brand)] hover:bg-[var(--surface-3)]'
+                : 'text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-3)]'
+            }`}
+          >
+            {layoutMode === 'clean' ? 'Clean' : 'Classic'}
+          </button>
+          <button
+            type="button"
             onClick={() =>
               setEdgeStyle((prev) => (prev === 'curved' ? 'ortho' : 'curved'))
             }
@@ -367,7 +426,7 @@ export function RelateGraphCanvas({
             <span className="font-medium">{hoveredNode.name}</span>
             <span className="text-[var(--ink-muted)]">
               {' '}
-              · click to inspect · drag to move
+              · {engineRef.current?.isStackNode(hoveredNode) ? 'click to expand / collapse' : 'click to inspect'} · drag to move
             </span>
           </div>
         )}

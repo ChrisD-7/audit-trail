@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from typing import Any
 from playwright.sync_api import sync_playwright
@@ -334,6 +335,73 @@ def main() -> int:
             )
         else:
             check("recall_download_pdf_standardized", False, "No Recall search hits found")
+
+        # 8. Graph layout toggle (Clean/Classic) + fan-out collapse/expand on the FEI graph
+        active_search.locator("label[for='search-scope-483_docs']").click()
+        page.wait_for_timeout(300)
+        search_input.fill("H & P Industries")
+        active_search.locator("button[type='submit']").click()
+        page.wait_for_timeout(1500)
+        fei_btn = active_search.locator("button[aria-label^='View FEI Graph for H']").first
+        canvas = page.locator("section[aria-label='RelateGraph Canvas'] canvas")
+        toggle = page.locator("[data-testid='graph-layout-toggle']")
+        if fei_btn.count() > 0:
+            fei_btn.click()
+            page.wait_for_timeout(2500)
+            ds = lambda name: canvas.evaluate(f"el => el.dataset.{name}")  # noqa: E731
+            check(
+                "graph_layout_toggle_default_clean",
+                toggle.get_attribute("data-layout-mode") == "clean" and ds("layoutMode") == "clean",
+                f"toggle={toggle.get_attribute('data-layout-mode')!r} canvas={ds('layoutMode')!r}",
+            )
+            n_raw = int(re.search(r"with (\d+) nodes", canvas.get_attribute("aria-label") or "").group(1))
+            n_collapsed = int(ds("viewNodes"))
+            collapsed = int(ds("collapsedStacks"))
+            centers = json.loads(ds("stackCenters"))
+            check(
+                "graph_clean_collapses_fanout",
+                collapsed >= 1 and len(centers) >= 1 and n_collapsed < n_raw,
+                f"raw_nodes={n_raw} view_nodes={n_collapsed} collapsed_stacks={collapsed}",
+            )
+            # Click the first stack card: it expands; click its header again: it collapses.
+            rect = canvas.bounding_box()
+            first = centers[0]
+            page.mouse.click(rect["x"] + first["x"], rect["y"] + first["y"])
+            page.wait_for_timeout(1500)
+            n_expanded = int(ds("viewNodes"))
+            collapsed_after = int(ds("collapsedStacks"))
+            centers2 = {c["key"]: c for c in json.loads(ds("stackCenters"))}
+            header = centers2.get(first["key"])
+            page.mouse.click(rect["x"] + header["x"], rect["y"] + header["y"]) if header else None
+            page.wait_for_timeout(1500)
+            n_recollapsed = int(ds("viewNodes"))
+            check(
+                "graph_stack_expand_collapse",
+                n_expanded > n_collapsed
+                and collapsed_after == collapsed - 1
+                and header is not None
+                and n_recollapsed == n_collapsed,
+                f"collapsed={n_collapsed} expanded={n_expanded} recollapsed={n_recollapsed}",
+            )
+            toggle.click()
+            page.wait_for_timeout(1200)
+            stored = page.evaluate("localStorage.getItem('opaque.graphLayoutMode')")
+            check(
+                "graph_layout_toggle_classic",
+                toggle.get_attribute("data-layout-mode") == "classic"
+                and ds("layoutMode") == "classic"
+                and int(ds("viewNodes")) == n_raw
+                and int(ds("stackCount")) == 0
+                and stored == "classic",
+                f"mode={ds('layoutMode')!r} view_nodes={ds('viewNodes')} stored={stored!r}",
+            )
+            toggle.click()
+            page.wait_for_timeout(1200)
+        else:
+            check("graph_layout_toggle_default_clean", False, "H & P FEI Graph button not found")
+            check("graph_clean_collapses_fanout", False, "H & P FEI Graph button not found")
+            check("graph_stack_expand_collapse", False, "H & P FEI Graph button not found")
+            check("graph_layout_toggle_classic", False, "H & P FEI Graph button not found")
 
         check("zero_console_errors", len(console_errors) == 0, f"console_errors={console_errors}")
         check("zero_page_errors", len(page_errors) == 0, f"page_errors={page_errors}")
