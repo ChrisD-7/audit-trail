@@ -407,7 +407,8 @@ export function RelateGraphCanvas({
             }
             aria-label={`Edge routing mode: ${edgeStyle === 'curved' ? 'Curved' : 'Ortho'}. Click to switch.`}
             aria-pressed={edgeStyle === 'curved'}
-            title="Toggle curved Bezier flow vs orthogonal edges"
+            data-edge-style={edgeStyle}
+            title="Curved: smooth flowing curves. Ortho: right-angle routes with rounded corners."
             className={`px-2.5 py-1.5 text-[12px] font-medium border-l border-[var(--line)] inline-flex items-center cursor-pointer transition-colors ${
               edgeStyle === 'curved'
                 ? 'text-[var(--brand)] hover:bg-[var(--surface-3)]'

@@ -1488,6 +1488,7 @@ export class RelateGraphEngine {
   private publishState(boxes: CardBox[]): void {
     const d = this.canvas.dataset
     d.layoutMode = this.layoutMode
+    d.edgeStyle = this.edgeStyle
     d.viewNodes = String(this.nodes.length)
     d.stackCount = String(this.stacks.size)
     d.collapsedStacks = String(
@@ -1506,6 +1507,12 @@ export class RelateGraphEngine {
     d.stackCenters = JSON.stringify(centers)
   }
 
+  /**
+   * Draw ELK routes. Ortho: orthogonal runs with small rounded corners and
+   * arrowheads. Curved: the SAME routes (so no card is crossed and nodes do not
+   * move) with every corner rounded over half of each adjoining run, which turns
+   * the staircase into smooth flowing S-curves.
+   */
   private drawRoutedEdgesAndChips(
     c: CanvasRenderingContext2D,
     pal: Palette,
@@ -1515,7 +1522,7 @@ export class RelateGraphEngine {
     labelChips: Array<[number, number, number]>,
   ): void {
     if (!routed.length) return
-    const curved = this.edgeStyle === 'curved'
+    const curvy = this.edgeStyle === 'curved'
     const clean = routed.map((r) => {
       const pts: Array<[number, number]> = []
       for (const p of r.pts) {
@@ -1525,55 +1532,65 @@ export class RelateGraphEngine {
       return { ...r, pts }
     })
     const ordered = [...clean].sort((a, b) => Number(a.hot) - Number(b.hot))
+    // Dense polyline of what is drawn (chip placement / collision checks).
+    const sampled = new Map<(typeof ordered)[number], Array<[number, number]>>()
 
     ordered.forEach((r) => {
       const pts = r.pts
       if (pts.length < 2) return
       const stroke = r.hot
         ? hasExplicitFocus
-          ? curved
-            ? pal.edgeHot
-            : pal.brand
+          ? pal.edgeHot
           : pal.ink
-        : curved
-          ? pal.edgeMuted
-          : pal.mute
+        : pal.edgeMuted
       c.strokeStyle = stroke
-      c.globalAlpha = r.hot ? (curved ? 0.94 : 0.9) : curved ? 0.65 : 0.45
-      c.lineWidth = r.hot ? (curved ? 1.6 : 1.5) : 1.25
-      c.lineJoin = 'miter'
+      c.globalAlpha = r.hot ? 0.94 : curvy ? 0.7 : 0.65
+      c.lineWidth = r.hot ? 1.6 : curvy ? 1.35 : 1.25
+      c.lineJoin = 'round'
       c.beginPath()
       c.moveTo(pts[0][0], pts[0][1])
+      const dense: Array<[number, number]> = [pts[0]]
+      let cursor: [number, number] = pts[0]
       for (let i = 1; i < pts.length - 1; i++) {
         const [px, py] = pts[i - 1]
         const [cx, cy] = pts[i]
         const [nx, ny] = pts[i + 1]
         const d1 = Math.hypot(cx - px, cy - py)
         const d2 = Math.hypot(nx - cx, ny - cy)
-        const rr = curved ? Math.min(14, d1 / 2, d2 / 2) : 0
+        const rr = curvy ? Math.min(d1, d2) / 2 : Math.min(14, d1 / 2, d2 / 2)
         if (rr < 0.5) {
           c.lineTo(cx, cy)
+          dense.push([cx, cy])
+          cursor = [cx, cy]
         } else {
-          c.lineTo(cx - ((cx - px) / d1) * rr, cy - ((cy - py) / d1) * rr)
-          c.quadraticCurveTo(
-            cx,
-            cy,
-            cx + ((nx - cx) / d2) * rr,
-            cy + ((ny - cy) / d2) * rr,
-          )
+          const sx = cx - ((cx - px) / d1) * rr
+          const sy = cy - ((cy - py) / d1) * rr
+          const ex = cx + ((nx - cx) / d2) * rr
+          const ey = cy + ((ny - cy) / d2) * rr
+          c.lineTo(sx, sy)
+          c.quadraticCurveTo(cx, cy, ex, ey)
+          const steps = Math.max(2, Math.ceil(rr / 6))
+          dense.push([sx, sy])
+          for (let k = 1; k <= steps; k++) {
+            const t = k / steps
+            const mt = 1 - t
+            dense.push([
+              mt * mt * sx + 2 * mt * t * cx + t * t * ex,
+              mt * mt * sy + 2 * mt * t * cy + t * t * ey,
+            ])
+          }
+          cursor = [ex, ey]
         }
       }
+      void cursor
       const end = pts[pts.length - 1]
       c.lineTo(end[0], end[1])
+      dense.push(end)
       c.stroke()
+      sampled.set(r, dense)
       c.fillStyle = stroke
-      if (curved) {
-        const prev = pts[pts.length - 2]
-        paintArrowhead(c, end[0], end[1], Math.atan2(end[1] - prev[1], end[0] - prev[0]))
-      } else {
-        paintSquareCap(c, end[0], end[1])
-        paintSquareCap(c, pts[0][0], pts[0][1])
-      }
+      const prev = pts[pts.length - 2]
+      paintArrowhead(c, end[0], end[1], Math.atan2(end[1] - prev[1], end[0] - prev[0]))
       c.globalAlpha = 1
     })
 
@@ -1584,7 +1601,36 @@ export class RelateGraphEngine {
       }
       return out
     }
-    const allSegs = ordered.map((r) => ({ r, S: segsOf(r.pts) }))
+    const allSegs = ordered.map((r) => ({ r, S: segsOf(sampled.get(r) ?? r.pts) }))
+    // Point on a segment closest to (x, y): distance test for chip collisions.
+    const nearSeg = (
+      sg: [number, number, number, number],
+      x: number,
+      y: number,
+      half: number,
+    ): boolean => {
+      if (
+        Math.max(sg[0], sg[2]) < x - half - 3 ||
+        Math.min(sg[0], sg[2]) > x + half + 3 ||
+        Math.max(sg[1], sg[3]) < y - 11 ||
+        Math.min(sg[1], sg[3]) > y + 11
+      )
+        return false
+      // Clip the segment to the chip's vertical band and test x overlap.
+      const dy = sg[3] - sg[1]
+      let t0 = 0
+      let t1 = 1
+      if (Math.abs(dy) > 1e-6) {
+        const ta = (y - 11 - sg[1]) / dy
+        const tb = (y + 11 - sg[1]) / dy
+        t0 = Math.max(0, Math.min(ta, tb))
+        t1 = Math.min(1, Math.max(ta, tb))
+        if (t0 > t1) return false
+      }
+      const xa = sg[0] + (sg[2] - sg[0]) * t0
+      const xb = sg[0] + (sg[2] - sg[0]) * t1
+      return Math.max(xa, xb) > x - half - 3 && Math.min(xa, xb) < x + half + 3
+    }
 
     this.paintEdgeChips(
       c,
@@ -1593,13 +1639,41 @@ export class RelateGraphEngine {
         const label = chipLabel(r.e)
         const cand: Array<{ x: number; y: number; len: number }> = []
         const twApprox = label.length * 6
-        S.forEach((sg) => {
-          const len = Math.abs(sg[2] - sg[0])
-          if (Math.abs(sg[3] - sg[1]) > 0.5 || len < twApprox + 28) return
-          for (const f of [0.5, 0.36, 0.64, 0.24, 0.76]) {
-            cand.push({ x: sg[0] + (sg[2] - sg[0]) * f, y: sg[1], len })
+        if (curvy) {
+          // Candidates along the drawn curve, flattest stretches first.
+          let total = 0
+          const lens = S.map((sg) => {
+            const l = Math.hypot(sg[2] - sg[0], sg[3] - sg[1])
+            total += l
+            return l
+          })
+          for (const f of [0.5, 0.4, 0.6, 0.3, 0.7, 0.22, 0.78, 0.15, 0.85]) {
+            let want = total * f
+            for (let i = 0; i < S.length; i++) {
+              if (want <= lens[i] || i === S.length - 1) {
+                const t = lens[i] ? Math.min(1, want / lens[i]) : 0
+                const sg = S[i]
+                const slope =
+                  Math.abs(sg[3] - sg[1]) / Math.max(1e-6, Math.abs(sg[2] - sg[0]))
+                cand.push({
+                  x: sg[0] + (sg[2] - sg[0]) * t,
+                  y: sg[1] + (sg[3] - sg[1]) * t,
+                  len: -Math.min(slope, 3) * 100 - Math.abs(f - 0.5) * 40,
+                })
+                break
+              }
+              want -= lens[i]
+            }
           }
-        })
+        } else {
+          S.forEach((sg) => {
+            const len = Math.abs(sg[2] - sg[0])
+            if (Math.abs(sg[3] - sg[1]) > 0.5 || len < twApprox + 28) return
+            for (const f of [0.5, 0.36, 0.64, 0.24, 0.76]) {
+              cand.push({ x: sg[0] + (sg[2] - sg[0]) * f, y: sg[1], len })
+            }
+          })
+        }
         cand.sort((p, q) => q.len - p.len)
         return {
           rel: label,
@@ -1607,19 +1681,7 @@ export class RelateGraphEngine {
           hot: r.hot,
           candidates: cand.map(({ x, y }) => ({ x, y })),
           hitsOther: (x: number, y: number, half: number) =>
-            allSegs.some(
-              (o) =>
-                o.r !== r &&
-                o.S.some((sg) =>
-                  Math.abs(sg[3] - sg[1]) < 0.5
-                    ? Math.abs(sg[1] - y) < 12 &&
-                      Math.max(sg[0], sg[2]) > x - half &&
-                      Math.min(sg[0], sg[2]) < x + half
-                    : Math.abs(sg[0] - x) < half + 3 &&
-                      Math.max(sg[1], sg[3]) > y - 11 &&
-                      Math.min(sg[1], sg[3]) < y + 11,
-                ),
-            ),
+            allSegs.some((o) => o.r !== r && o.S.some((sg) => nearSeg(sg, x, y, half))),
         }
       }),
       boxes,

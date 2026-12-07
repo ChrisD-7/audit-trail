@@ -383,6 +383,25 @@ def main() -> int:
                 and n_recollapsed == n_collapsed,
                 f"collapsed={n_collapsed} expanded={n_expanded} recollapsed={n_recollapsed}",
             )
+            # Edge-style toggle in Clean mode: Curved <-> Ortho, layout must not move.
+            edge_btn = page.locator("button[data-edge-style]")
+            before_style = edge_btn.get_attribute("data-edge-style")
+            centers_before = ds("stackCenters")
+            edge_btn.click()
+            page.wait_for_timeout(800)
+            after_style = edge_btn.get_attribute("data-edge-style")
+            centers_after = ds("stackCenters")
+            check(
+                "graph_edge_style_toggle_clean",
+                before_style == "curved"
+                and after_style == "ortho"
+                and ds("edgeStyle") == "ortho"
+                and ds("layoutMode") == "clean"
+                and centers_before == centers_after,
+                f"{before_style!r}->{after_style!r} canvas={ds('edgeStyle')!r} layout_moved={centers_before != centers_after}",
+            )
+            edge_btn.click()
+            page.wait_for_timeout(500)
             toggle.click()
             page.wait_for_timeout(1200)
             stored = page.evaluate("localStorage.getItem('opaque.graphLayoutMode')")

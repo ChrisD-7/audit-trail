@@ -65,8 +65,9 @@ def main() -> int:
             stats = {}
             for label, mode, opts in (
                 ("classic", "classic", {}),
-                ("clean", "clean", {}),
-                ("clean_nocollapse", "clean", {"collapse": False}),
+                ("clean", "clean", {"style": "ortho"}),
+                ("curved", "clean", {"style": "curved"}),
+                ("clean_nocollapse", "clean", {"collapse": False, "style": "ortho"}),
             ):
                 stats[label] = page.evaluate(
                     "([g, m, o]) => window.__relateGraphStats.measure(g, m, o)",
@@ -77,7 +78,8 @@ def main() -> int:
 
     hdr = (
         f"{'graph':<24}{'nodes':>6}{'edges':>6} | "
-        f"{'classic X':>9}{'thru':>5} | {'clean X':>8}{'thru':>5}{'nodes':>6}{'edges':>6}"
+        f"{'classic X':>9}{'thru':>5} | {'ortho X':>8}{'thru':>5}{'nodes':>6}{'edges':>6}"
+        f" | {'curved X':>9}{'thru':>5}"
         f" | {'clean(no collapse) X':>21}{'thru':>5}"
     )
     print(hdr)
@@ -85,25 +87,32 @@ def main() -> int:
     failures = []
     for name, st in rows:
         c, k, n = st["classic"], st["clean"], st["clean_nocollapse"]
+        v = st["curved"]
         print(
             f"{name:<24}{c['nodes']:>6}{c['edges']:>6} | "
             f"{c['crossings']:>9}{c['throughCard']:>5} | "
             f"{k['crossings']:>8}{k['throughCard']:>5}{k['nodes']:>6}{k['edges']:>6} | "
+            f"{v['crossings']:>9}{v['throughCard']:>5} | "
             f"{n['crossings']:>21}{n['throughCard']:>5}"
         )
         if k["crossings"] > c["crossings"]:
             failures.append(f"{name}: clean crossings {k['crossings']} > classic {c['crossings']}")
         if k["throughCard"] != 0:
-            failures.append(f"{name}: clean edge-through-card = {k['throughCard']}")
+            failures.append(f"{name}: ortho edge-through-card = {k['throughCard']}")
+        if v["throughCard"] != 0:
+            failures.append(f"{name}: curved edge-through-card = {v['throughCard']}")
+        if v["crossings"] > max(2 * k["crossings"], k["crossings"] + 2):
+            failures.append(f"{name}: curved crossings {v['crossings']} > 2x ortho {k['crossings']}")
     tot = lambda key, m: sum(st[key][m] for _, st in rows)  # noqa: E731
     print(
         f"{'TOTAL':<24}{'':>12} | {tot('classic', 'crossings'):>9}{tot('classic', 'throughCard'):>5}"
-        f" | {tot('clean', 'crossings'):>8}{tot('clean', 'throughCard'):>5}"
+        f" | {tot('clean', 'crossings'):>8}{tot('clean', 'throughCard'):>5}{'':>12}"
+        f" | {tot('curved', 'crossings'):>9}{tot('curved', 'throughCard'):>5}"
     )
     if failures:
         print("FAIL:\n  " + "\n  ".join(failures))
         return 1
-    print("OK: Clean <= Classic crossings everywhere, 0 edge-through-card")
+    print("OK: Ortho <= Classic crossings, curved <= ~2x ortho, 0 edge-through-card for both")
     return 0
 
 
