@@ -1299,7 +1299,7 @@ export function InspectorPdfPane({
               <p className="text-xs text-[var(--ink-muted)] leading-relaxed m-0">
                 {`All reconciled OCR text and page coordinates (p.${obsStartPage}${
                   obsEndPage > obsStartPage ? `–${obsEndPage}` : ''
-                }) are stored in RelateDB. Compact demo mode bundles 15 local sample PDFs; open the official PDF directly on FDA.gov below.`}
+                }) are stored in RelateDB. This PDF is not bundled with this build; open the official PDF directly on FDA.gov below.`}
               </p>
             </div>
 
