@@ -332,6 +332,11 @@ function evalSegmentedCurveAt(segs: CubicSegment[], u: number): Point2D {
   return evalCubic(segs[idx], scaled - idx)
 }
 
+/** True when two cards sit in different columns, so a horizontal link can join them. */
+function hasLinkGap(a: CardBox, b: CardBox): boolean {
+  return a.cx + a.w / 2 + 12 < b.cx - b.w / 2 || b.cx + b.w / 2 + 12 < a.cx - a.w / 2
+}
+
 /** Smooth cubic chain through pts: horizontal end tangents, damped interior tangents. */
 function flowCurve(pts: Point2D[], damp = 0.5): CubicSegment[] {
   const n = pts.length
@@ -1323,6 +1328,7 @@ export class RelateGraphEngine {
     if (this.useClean()) {
       const lay = this.cleanLayout!
       const routed: RoutedEdge[] = []
+      const linkEdges: EngineEdge[] = []
       liveEdges = []
       const isForward = (a: CardBox, b: CardBox) =>
         a.cx + a.w / 2 + 12 < b.cx - b.w / 2
@@ -1330,6 +1336,10 @@ export class RelateGraphEngine {
         const route = lay.routes[idx]
         const A = boxes[e.a]
         const B = boxes[e.b]
+        if (this.edgeStyle === 'curved' && A && B && hasLinkGap(A, B)) {
+          linkEdges.push(e)
+          return
+        }
         const pa = lay.positions[e.a]
         const pb = lay.positions[e.b]
         const settled =
@@ -1354,6 +1364,15 @@ export class RelateGraphEngine {
           liveEdges.push(e)
         }
       })
+      this.drawLinkEdgesAndChips(
+        c,
+        pal,
+        linkEdges,
+        boxes,
+        focusIndex,
+        hasExplicitFocus,
+        labelChips,
+      )
       this.drawFlowEdgesAndChips(
         c,
         pal,
@@ -1573,6 +1592,82 @@ export class RelateGraphEngine {
    * width encodes bundle weight. A curve that would touch a card falls back to
    * the rounded ELK route (still smooth).
    */
+  /**
+   * Curved style: every edge is ONE cubic Bezier with horizontal tangents at both
+   * ends (xm = midpoint of x0 and x1 for both control points), so there are no
+   * joints and no corners. Edges leaving a card share one anchor at the middle of
+   * its side and enter the other card at the middle of its facing side.
+   */
+  private drawLinkEdgesAndChips(
+    c: CanvasRenderingContext2D,
+    pal: Palette,
+    items: EngineEdge[],
+    boxes: CardBox[],
+    focusIndex: number,
+    hasExplicitFocus: boolean,
+    labelChips: Array<[number, number, number]>,
+  ): void {
+    if (!items.length) return
+    const pairCount = new Map<string, number>()
+    const pairSeen = new Map<string, number>()
+    const pairKey = (e: EngineEdge) => `${Math.min(e.a, e.b)}|${Math.max(e.a, e.b)}`
+    items.forEach((e) => pairCount.set(pairKey(e), (pairCount.get(pairKey(e)) ?? 0) + 1))
+    const links = items.map((e) => {
+      const A = boxes[e.a]
+      const B = boxes[e.b]
+      const dir = A.cx < B.cx ? 1 : -1
+      const k = pairKey(e)
+      const n = pairCount.get(k) ?? 1
+      const rank = pairSeen.get(k) ?? 0
+      pairSeen.set(k, rank + 1)
+      const dy = n > 1 ? (rank - (n - 1) / 2) * 7 : 0
+      const x0 = A.cx + (dir * A.w) / 2
+      const x1 = B.cx - (dir * B.w) / 2
+      const xm = (x0 + x1) / 2
+      const seg: CubicSegment = {
+        p0: { x: x0, y: A.cy },
+        cp1: { x: xm, y: A.cy },
+        cp2: { x: xm, y: B.cy + dy },
+        p3: { x: x1, y: B.cy + dy },
+      }
+      const hot = e.a === focusIndex || e.b === focusIndex
+      const width = Math.min(2.2, 1.1 + 0.2 * Math.max(0, (e.count || 1) - 1))
+      return { e, segs: [seg], hot, width }
+    })
+    const ordered = [...links].sort(
+      (a, b) => Number(a.hot) - Number(b.hot) || b.width - a.width,
+    )
+    ordered.forEach((f) => {
+      c.strokeStyle = f.hot ? (hasExplicitFocus ? pal.edgeHot : pal.ink) : pal.ink
+      c.globalAlpha = f.hot ? 0.95 : 0.5
+      c.lineWidth = f.hot ? f.width + 0.5 : f.width
+      c.lineCap = 'round'
+      const sg = f.segs[0]
+      c.beginPath()
+      c.moveTo(sg.p0.x, sg.p0.y)
+      c.bezierCurveTo(sg.cp1.x, sg.cp1.y, sg.cp2.x, sg.cp2.y, sg.p3.x, sg.p3.y)
+      c.stroke()
+      c.lineCap = 'butt'
+      c.globalAlpha = 1
+    })
+    this.paintEdgeChips(
+      c,
+      pal,
+      ordered.map((f) => ({
+        rel: chipLabel(f.e),
+        bundle: `${f.e.a}|${f.e.rel}`,
+        hot: f.hot,
+        candidates: [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7].map((u) =>
+          evalSegmentedCurveAt(f.segs, u),
+        ),
+        hitsOther: () => false,
+      })),
+      boxes,
+      labelChips,
+      hasExplicitFocus,
+    )
+  }
+
   private drawFlowEdgesAndChips(
     c: CanvasRenderingContext2D,
     pal: Palette,
