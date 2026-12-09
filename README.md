@@ -1,6 +1,6 @@
 # Audit Trail
 
-**Audit Trail: every FDA record, connected, and every answer traced back to the page.**
+**Audit Trail: FDA inspections, warning letters and recalls, connected, and every answer traced back to the page.**
 
 Ask how an FDA inspection finding became a Warning Letter and a Recall, see FDA's own classification (OAI, VAI or NAI) and official citation for it, and land on the exact PDF page that proves it.
 
