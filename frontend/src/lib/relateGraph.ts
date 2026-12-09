@@ -337,24 +337,48 @@ function hasLinkGap(a: CardBox, b: CardBox): boolean {
   return a.cx + a.w / 2 + 12 < b.cx - b.w / 2 || b.cx + b.w / 2 + 12 < a.cx - a.w / 2
 }
 
-/** Smooth cubic chain through pts: horizontal end tangents, damped interior tangents. */
-function flowCurve(pts: Point2D[], damp = 0.5): CubicSegment[] {
+/** True when another card sits in a column strictly between the two cards. */
+function layerSkips(boxes: CardBox[], ia: number, ib: number): boolean {
+  const a = boxes[ia]
+  const b = boxes[ib]
+  const lo = Math.min(a.cx, b.cx)
+  const hi = Math.max(a.cx, b.cx)
+  return boxes.some((o, i) => i !== ia && i !== ib && o.cx > lo + 4 && o.cx < hi - 4)
+}
+
+/**
+ * One smooth cubic chain through pts: centripetal Catmull-Rom converted to
+ * Beziers (tangent continuous at every waypoint), horizontal at both ends.
+ */
+function flowCurve(pts: Point2D[], alpha = 0.5): CubicSegment[] {
   const n = pts.length
-  const tan: Point2D[] = pts.map((p, i) => {
-    if (i === 0) return { x: (pts[1].x - p.x) * 1.5, y: 0 }
-    if (i === n - 1) return { x: (p.x - pts[n - 2].x) * 1.5, y: 0 }
-    const dx = (pts[i + 1].x - pts[i - 1].x) / 2
-    const dy = ((pts[i + 1].y - pts[i - 1].y) / 2) * damp
-    return { x: Math.max(dx, 8), y: dy }
-  })
+  const first = { x: 2 * pts[0].x - pts[1].x, y: pts[1].y }
+  const last = { x: 2 * pts[n - 1].x - pts[n - 2].x, y: pts[n - 2].y }
+  const P = [first, ...pts, last]
   const segs: CubicSegment[] = []
   for (let i = 0; i + 1 < n; i++) {
-    segs.push({
-      p0: pts[i],
-      cp1: { x: pts[i].x + tan[i].x / 3, y: pts[i].y + tan[i].y / 3 },
-      cp2: { x: pts[i + 1].x - tan[i + 1].x / 3, y: pts[i + 1].y - tan[i + 1].y / 3 },
-      p3: pts[i + 1],
-    })
+    const p0 = P[i]
+    const p1 = P[i + 1]
+    const p2 = P[i + 2]
+    const p3 = P[i + 3]
+    const d1 = Math.max(Math.hypot(p1.x - p0.x, p1.y - p0.y) ** alpha, 1e-3)
+    const d2 = Math.max(Math.hypot(p2.x - p1.x, p2.y - p1.y) ** alpha, 1e-3)
+    const d3 = Math.max(Math.hypot(p3.x - p2.x, p3.y - p2.y) ** alpha, 1e-3)
+    const a1 = 2 * d1 * d1 + 3 * d1 * d2 + d2 * d2
+    const a2 = 2 * d3 * d3 + 3 * d3 * d2 + d2 * d2
+    const k1 = 3 * d1 * (d1 + d2)
+    const k2 = 3 * d3 * (d3 + d2)
+    let cp1 = {
+      x: (d1 * d1 * p2.x - d2 * d2 * p0.x + a1 * p1.x) / k1,
+      y: (d1 * d1 * p2.y - d2 * d2 * p0.y + a1 * p1.y) / k1,
+    }
+    let cp2 = {
+      x: (d3 * d3 * p1.x - d2 * d2 * p3.x + a2 * p2.x) / k2,
+      y: (d3 * d3 * p1.y - d2 * d2 * p3.y + a2 * p2.y) / k2,
+    }
+    if (i === 0) cp1 = { x: cp1.x, y: p1.y }
+    if (i + 2 === n) cp2 = { x: cp2.x, y: p2.y }
+    segs.push({ p0: p1, cp1, cp2, p3: p2 })
   }
   return segs
 }
@@ -1336,7 +1360,9 @@ export class RelateGraphEngine {
         const route = lay.routes[idx]
         const A = boxes[e.a]
         const B = boxes[e.b]
-        if (this.edgeStyle === 'curved' && A && B && hasLinkGap(A, B)) {
+        const adjacent =
+          !!A && !!B && hasLinkGap(A, B) && !layerSkips(boxes, e.a, e.b)
+        if (this.edgeStyle === 'curved' && adjacent) {
           linkEdges.push(e)
           return
         }
@@ -1727,8 +1753,8 @@ export class RelateGraphEngine {
       }
       let segs: CubicSegment[] | null = null
       for (const way of ladder) {
-        for (const damp of [0.5, 0]) {
-          const cand = flowCurve([p0, ...way, p3], damp)
+        for (const alpha of [0.5, 1, 0]) {
+          const cand = flowCurve([p0, ...way, p3], alpha)
           if (!curveHitsCard(cand, boxes, 5)) {
             segs = cand
             break
