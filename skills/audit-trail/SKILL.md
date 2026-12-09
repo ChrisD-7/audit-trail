@@ -8,7 +8,7 @@ version: 1.1.0
 
 Audit Trail loads FDA Form 483 inspections, Warning Letters and Recalls into one Relate graph (single file `data/fda483_demo.rl`) with a FastAPI backend and a React UI. Everything below runs locally, read-only, and needs no API key except live chat.
 
-Run all commands from the repo root (the folder with `README.md` and `scripts/`). Examples use the default ports: web 8484, Relate HTTP 7481, MCP 8006.
+Run all commands from the repo root (the folder with `README.md` and `scripts/`). `npx skills add` installs only this skill file, not the app: if the current folder has no `scripts/start_demo.sh`, first run `git clone https://github.com/ChrisD-7/audit-trail.git && cd audit-trail` (ask the user where to put it if unclear). Examples use the default ports: web 8484, Relate HTTP 7481, MCP 8006.
 
 ## 0. Onboarding (do this first: you handle everything, the user only answers questions)
 
