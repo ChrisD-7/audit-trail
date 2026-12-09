@@ -1862,7 +1862,7 @@ export class RelateGraphEngine {
       const A = boxes[it.e.a]
       const B = boxes[it.e.b]
       const hot = it.e.a === focusIndex || it.e.b === focusIndex
-      const width = Math.min(6, 1.25 + 0.6 * Math.max(0, (it.e.count || 1) - 1))
+      const width = Math.min(2.2, 1.1 + 0.2 * Math.max(0, (it.e.count || 1) - 1))
       const p0 = { x: A.cx + A.w / 2, y: A.cy }
       const p3 = { x: B.cx - B.w / 2, y: B.cy }
       const skips = boxes.some(
@@ -1921,10 +1921,9 @@ export class RelateGraphEngine {
       (a, b) => Number(a.hot) - Number(b.hot) || b.width - a.width,
     )
     ordered.forEach((f) => {
-      const stroke = f.hot ? (hasExplicitFocus ? pal.edgeHot : pal.ink) : pal.edgeMuted
-      c.strokeStyle = stroke
-      c.globalAlpha = f.hot ? 0.95 : 0.6
-      c.lineWidth = f.hot ? f.width + 0.7 : f.width
+      c.strokeStyle = f.hot ? (hasExplicitFocus ? pal.edgeHot : pal.ink) : pal.ink
+      c.globalAlpha = f.hot ? 0.95 : 0.5
+      c.lineWidth = f.hot ? f.width + 0.5 : f.width
       c.lineCap = 'round'
       c.beginPath()
       c.moveTo(f.segs[0].p0.x, f.segs[0].p0.y)
@@ -1933,15 +1932,6 @@ export class RelateGraphEngine {
       )
       c.stroke()
       c.lineCap = 'butt'
-      const last = f.segs[f.segs.length - 1]
-      c.fillStyle = stroke
-      c.globalAlpha = f.hot ? 0.95 : 0.8
-      paintArrowhead(
-        c,
-        last.p3.x,
-        last.p3.y,
-        Math.atan2(last.p3.y - last.cp2.y, last.p3.x - last.cp2.x),
-      )
       c.globalAlpha = 1
     })
 
