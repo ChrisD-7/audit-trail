@@ -1,12 +1,12 @@
-# Opaque: troubleshooting
+# Audit Trail: troubleshooting
 
 Commands assume the repo root and the default ports (web 8484, Relate HTTP 7481, MCP 8006). Substitute your overrides.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `Address already in use` or the script exits right after `serve:` lines | A port is taken (often by another Opaque run) | Pick free ports: `PORT=8494 RELATE_HTTP_PORT=7491 RELATE_MCP_PORT=8016 ./scripts/start_demo.sh`. Find the owner with `ss -ltnp \| grep :8484`; stop only a process you started, by PID |
+| `Address already in use` or the script exits right after `serve:` lines | A port is taken (often by another Audit Trail run) | Pick free ports: `PORT=8494 RELATE_HTTP_PORT=7491 RELATE_MCP_PORT=8016 ./scripts/start_demo.sh`. Find the owner with `ss -ltnp \| grep :8484`; stop only a process you started, by PID |
 | `ERROR: RelateDB binary ('relate') not found` | CLI not installed, or `~/.local/bin` not on `PATH` | `curl -sSfL https://relatedb.ai/install.sh \| bash`, then `export PATH="$HOME/.local/bin:$PATH"` and `relate --version`. Or set `RELATE_BIN=/path/to/relate` |
-| `WARN: ... 'npm' is unavailable`, or the frontend build fails | Node 20+ missing; the first start builds `frontend/dist` | Install Node 20+ and npm, or use Docker (`docker build -t opaque . && docker run --rm -p 8484:8484 opaque`), which needs no local Node. Without npm the script prints a `WARN` and still serves the API and MCP, just not the web UI |
+| `WARN: ... 'npm' is unavailable`, or the frontend build fails | Node 20+ missing; the first start builds `frontend/dist` | Install Node 20+ and npm, or use Docker (`docker build -t audit-trail . && docker run --rm -p 8484:8484 audit-trail`), which needs no local Node. Without npm the script prints a `WARN` and still serves the API and MCP, just not the web UI |
 | `ERROR: fastapi/uvicorn not installed in ...` | Wrong Python, or venv not active | `python3 -m venv .venv && . .venv/bin/activate && python -m pip install -r requirements.txt`, or set `PYTHON_BIN` |
 | Backend log line `RELATE_MODE=embedded unavailable (...); falling back to http (relate serve)` | Embedded open of the `.rl` failed (`relate-db` missing or wrong version, or not enough memory) | The app still works over `relate serve`. Check `GET /api/engine` shows `access_mode` `http (relate serve)`. To fix: reinstall `python -m pip install -r requirements.txt`. To choose it deliberately: `RELATE_MODE=http ./scripts/start_demo.sh` |
 | `curl` returns a proxy error page, 403/502, or hangs on 127.0.0.1 | `HTTP_PROXY`/`HTTPS_PROXY` env vars route local traffic | Add `--noproxy '*'` to every curl, or `export NO_PROXY=127.0.0.1,localhost` |

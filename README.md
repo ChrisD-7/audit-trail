@@ -1,18 +1,20 @@
-# Opaque
+# Audit Trail
+
+**Audit Trail: every FDA record, connected, and every answer traced back to the page.**
 
 Ask how an FDA inspection finding became a Warning Letter and a Recall, see FDA's own classification (OAI, VAI or NAI) and official citation for it, and land on the exact PDF page that proves it.
 
-![Opaque: chat answer with the RelateGraph canvas](docs/screenshots/01-chat-graph.png)
+![Audit Trail: chat answer with the RelateGraph canvas](docs/screenshots/01-chat-graph.png)
 
 Built on Relate (single-file graph store) · app code MIT-licensed
 
-**Fastest way to try it:** ask your coding agent to run `npx skills add https://github.com/ChrisD-7/fda483-relate --skill opaque`, then say "set up and open Opaque". The agent asks whether you want live AI chat (and, if so, helps you add your OpenRouter key safely), then installs, starts and opens the app at http://127.0.0.1:8484. Everything except live chat works without a key. Manual steps are in [Setup and run](#setup-and-run).
+**Fastest way to try it:** ask your coding agent to run `npx skills add https://github.com/ChrisD-7/audit-trail --skill audit-trail`, then say "set up and open Audit Trail". The agent asks whether you want live AI chat (and, if so, helps you add your OpenRouter key safely), then installs, starts and opens the app at http://127.0.0.1:8484. Everything except live chat works without a key. Manual steps are in [Setup and run](#setup-and-run).
 
 ## Use case
 
 **Who:** pharma and biotech quality and regulatory teams, auditors, consultants, and investors doing diligence on a manufacturer.
 
-**Problem:** FDA Form 483s, Warning Letters and Recalls live in separate FDA systems and scanned PDFs. Following "this observation → this Warning Letter 489 days later → this recall" by hand takes hours, and FDA's own classification and official citation for the inspection sit in yet another place. Opaque loads all of it into one connected graph, so a question becomes a multi-hop traversal and every answer links back to the source page.
+**Problem:** FDA Form 483s, Warning Letters and Recalls live in separate FDA systems and scanned PDFs. Following "this observation → this Warning Letter 489 days later → this recall" by hand takes hours, and FDA's own classification and official citation for the inspection sit in yet another place. Audit Trail loads all of it into one connected graph, so a question becomes a multi-hop traversal and every answer links back to the source page.
 
 **Relationships that matter:**
 
@@ -152,7 +154,7 @@ relate query --database data/fda483_demo.rl --read-only \
 ### Quick start
 
 ```bash
-git clone https://github.com/ChrisD-7/fda483-relate.git && cd fda483-relate
+git clone https://github.com/ChrisD-7/audit-trail.git && cd audit-trail
 python3 -m venv .venv && . .venv/bin/activate
 python -m pip install -r requirements.txt
 ./scripts/start_demo.sh
@@ -173,13 +175,13 @@ By default the backend opens the `.rl` read-only in-process via the `relate-db` 
 
 ### Let your coding agent set it up
 
-Install the `opaque` skill and ask your coding agent to set up, run and verify Opaque:
+Install the `audit-trail` skill and ask your coding agent to set up, run and verify Audit Trail:
 
 ```bash
-npx skills add https://github.com/ChrisD-7/fda483-relate --skill opaque
+npx skills add https://github.com/ChrisD-7/audit-trail --skill audit-trail
 ```
 
-From a local clone: `npx skills add ./fda483-relate --skill opaque` (add `-a <agent> -y` to skip the prompts). The skill is in `skills/opaque/`.
+From a local clone: `npx skills add ./audit-trail --skill audit-trail` (add `-a <agent> -y` to skip the prompts). The skill is in `skills/audit-trail/`.
 
 ### For judges: API key
 
@@ -194,12 +196,12 @@ Live chat is rate limited per IP: 4 requests per 60 s burst, plus a daily cap (`
 ### Docker
 
 ```bash
-docker build -t opaque .
-docker run --rm -p 8484:8484 opaque
+docker build -t audit-trail .
+docker run --rm -p 8484:8484 audit-trail
 # with a key:
-docker run --rm -p 8484:8484 -e OPENROUTER_API_KEY=... opaque
+docker run --rm -p 8484:8484 -e OPENROUTER_API_KEY=... audit-trail
 # default is in-process; set RELATE_MODE=http to query relate serve over HTTP instead:
-docker run --rm -p 8484:8484 -e RELATE_MODE=http opaque
+docker run --rm -p 8484:8484 -e RELATE_MODE=http audit-trail
 ```
 
 ### Connect an AI agent over MCP
@@ -209,13 +211,13 @@ docker run --rm -p 8484:8484 -e RELATE_MODE=http opaque
 ```json
 {
   "mcpServers": {
-    "opaque-fda483": { "type": "http", "url": "http://127.0.0.1:8006" }
+    "audit-trail-fda483": { "type": "http", "url": "http://127.0.0.1:8006" }
   }
 }
 ```
 
 ```bash
-claude mcp add --transport http opaque-fda483 http://127.0.0.1:8006
+claude mcp add --transport http audit-trail-fda483 http://127.0.0.1:8006
 ```
 
 Quick check with curl:
@@ -237,13 +239,13 @@ The live tests read `RELATE_HTTP_URL` (default `http://127.0.0.1:7481`, the demo
 Browser E2E audit (28 checks; needs `python -m pip install playwright && python -m playwright install chromium`, which downloads a browser, ~150 MB):
 
 ```bash
-OPAQUE_URL=http://127.0.0.1:8484/ python tests/e2e_ui_audit.py
+AUDIT_TRAIL_URL=http://127.0.0.1:8484/ python tests/e2e_ui_audit.py
 ```
 
 Graph layout quality check (same Playwright setup): lays out the FEI graph for one establishment and the 7 preset answers in Classic and Clean mode, prints edge-crossing and edge-through-card counts, and fails if Clean is worse than Classic or draws an edge through a card:
 
 ```bash
-OPAQUE_URL=http://127.0.0.1:8484/ python tests/graph_layout_crossings.py
+AUDIT_TRAIL_URL=http://127.0.0.1:8484/ python tests/graph_layout_crossings.py
 ```
 
 ### Optional: hosting

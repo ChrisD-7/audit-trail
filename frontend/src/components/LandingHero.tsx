@@ -143,8 +143,8 @@ export function LandingHero({
                   placeholder="Where should we start?"
                   aria-label={
                     mode === 'chat'
-                      ? 'Ask Opaque a regulatory question'
-                      : 'Search FDA records in Opaque'
+                      ? 'Ask Audit Trail a regulatory question'
+                      : 'Search FDA records in Audit Trail'
                   }
                   className="input-bare flex-1 min-w-0 bg-transparent border-0 py-2 text-[14.5px] text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none"
                 />

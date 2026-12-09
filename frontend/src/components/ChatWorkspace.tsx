@@ -201,7 +201,7 @@ function buildKokonutCitationData(citations: AgentCitation[]): {
       title,
       url,
       site,
-      snippet: snippetParts.join(' · ') || 'Verified FDA record in Opaque.',
+      snippet: snippetParts.join(' · ') || 'Verified FDA record in Audit Trail.',
     }
   })
 
@@ -412,7 +412,7 @@ export function ChatWorkspace({
                       <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
                         <ScanBars active state={phaseToOrbState(turn.streamStatus?.phase)} theme={theme} />
                         <span className="truncate text-[var(--ink)] font-medium">
-                          {turn.streamStatus?.message ?? 'Searching Opaque regulatory graph'}
+                          {turn.streamStatus?.message ?? 'Searching Audit Trail regulatory graph'}
                         </span>
                       </div>
                     )}
@@ -533,7 +533,7 @@ export function ChatWorkspace({
         >
           <div className="rounded-3xl bg-[var(--surface-2)]/90 focus-within:bg-[var(--surface-2)] transition-colors px-3.5 py-2 space-y-1.5 shadow-sm">
           <label htmlFor={promptId} className="visually-hidden">
-            Ask Opaque GraphRAG question
+            Ask Audit Trail GraphRAG question
           </label>
           <textarea
             id={promptId}

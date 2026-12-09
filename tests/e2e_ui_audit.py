@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Reusable Playwright E2E UI & regression audit for Opaque.
+"""Reusable Playwright E2E UI & regression audit for Audit Trail.
 
-Run against a running Opaque instance (default http://127.0.0.1:8484/):
-    OPAQUE_URL=http://127.0.0.1:8494/ python tests/e2e_ui_audit.py
+Run against a running Audit Trail instance (default http://127.0.0.1:8484/):
+    AUDIT_TRAIL_URL=http://127.0.0.1:8494/ python tests/e2e_ui_audit.py
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import sys
 from typing import Any
 from playwright.sync_api import sync_playwright
 
-BASE_URL = os.environ.get("OPAQUE_URL", "http://127.0.0.1:8484/")
+BASE_URL = os.environ.get("AUDIT_TRAIL_URL", os.environ.get("OPAQUE_URL", "http://127.0.0.1:8484/"))
 
 
 def main() -> int:
@@ -45,7 +45,7 @@ def main() -> int:
 
         # 1. Tab Title
         title = page.title()
-        check("tab_title_opaque", title == "Opaque", f"title={title!r}")
+        check("tab_title_audit-trail", title == "Audit Trail", f"title={title!r}")
 
         # 2. Landing Hero: placeholder + zero layout shift on Chat <-> Search + Light mode dark glow
         chat_input = page.locator("#workspace-main input[type='text']")
@@ -404,7 +404,7 @@ def main() -> int:
             page.wait_for_timeout(500)
             toggle.click()
             page.wait_for_timeout(1200)
-            stored = page.evaluate("localStorage.getItem('opaque.graphLayoutMode')")
+            stored = page.evaluate("localStorage.getItem('audit-trail.graphLayoutMode')")
             check(
                 "graph_layout_toggle_classic",
                 toggle.get_attribute("data-layout-mode") == "classic"

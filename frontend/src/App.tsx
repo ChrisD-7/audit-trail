@@ -206,7 +206,7 @@ export function App() {
   }, [])
 
   useEffect(() => {
-    document.title = 'Opaque'
+    document.title = 'Audit Trail'
   }, [])
 
   useEffect(() => {

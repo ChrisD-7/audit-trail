@@ -6,7 +6,7 @@ which exposes window.__relateGraphStats) on the FEI graph of one establishment
 and on each of the 7 preset answers, and asserts that Clean is never worse than
 Classic and never draws an edge through a card.
 
-    OPAQUE_URL=http://127.0.0.1:8484/ python tests/graph_layout_crossings.py
+    AUDIT_TRAIL_URL=http://127.0.0.1:8484/ python tests/graph_layout_crossings.py
 """
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ import urllib.request
 
 from playwright.sync_api import sync_playwright
 
-BASE_URL = os.environ.get("OPAQUE_URL", "http://127.0.0.1:8484/").rstrip("/") + "/"
-FEI = os.environ.get("OPAQUE_FEI", "2128643")
+BASE_URL = os.environ.get("AUDIT_TRAIL_URL", os.environ.get("OPAQUE_URL", "http://127.0.0.1:8484/")).rstrip("/") + "/"
+FEI = os.environ.get("AUDIT_TRAIL_FEI", os.environ.get("OPAQUE_FEI", "2128643"))
 PRESETS = [
     "fastest_escalations",
     "data_integrity",

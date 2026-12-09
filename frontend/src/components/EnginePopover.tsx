@@ -19,7 +19,7 @@ function groupFor(index: EngineIndex): string {
 
 function mcpConfigJson(mcpUrl: string): string {
   return JSON.stringify(
-    { mcpServers: { 'opaque-fda483': { type: 'http', url: mcpUrl } } },
+    { mcpServers: { 'audit-trail-fda483': { type: 'http', url: mcpUrl } } },
     null,
     2,
   )
@@ -148,7 +148,7 @@ export function EnginePopover() {
         aria-expanded={open}
         aria-controls={panelId}
         aria-haspopup="dialog"
-        title="How Opaque uses the Relate graph engine"
+        title="How Audit Trail uses the Relate graph engine"
         className="inline-flex items-center gap-1.5 h-7 px-2 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] text-[11px] font-mono text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-[var(--line-strong)] cursor-pointer transition-colors"
       >
         <Database className="size-3.5" aria-hidden="true" />

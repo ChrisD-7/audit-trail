@@ -1,12 +1,12 @@
 ---
-name: opaque
-description: Onboard a user end to end (ask about an OpenRouter key, set it up safely), install, run, open and verify Opaque (FDA 483 → Warning Letter → Recall graph on Relate) for judging or evaluation; use when asked to set up, run, open, test or explore this repository.
+name: audit-trail
+description: Onboard a user end to end (ask about an OpenRouter key, set it up safely), install, run, open and verify Audit Trail (FDA 483 → Warning Letter → Recall graph on Relate) for judging or evaluation; use when asked to set up, run, open, test or explore this repository.
 version: 1.1.0
 ---
 
-# Opaque
+# Audit Trail
 
-Opaque loads FDA Form 483 inspections, Warning Letters and Recalls into one Relate graph (single file `data/fda483_demo.rl`) with a FastAPI backend and a React UI. Everything below runs locally, read-only, and needs no API key except live chat.
+Audit Trail loads FDA Form 483 inspections, Warning Letters and Recalls into one Relate graph (single file `data/fda483_demo.rl`) with a FastAPI backend and a React UI. Everything below runs locally, read-only, and needs no API key except live chat.
 
 Run all commands from the repo root (the folder with `README.md` and `scripts/`). Examples use the default ports: web 8484, Relate HTTP 7481, MCP 8006.
 
@@ -16,7 +16,7 @@ Run all commands from the repo root (the folder with `README.md` and `scripts/`)
 
 Ask exactly this, in plain words:
 
-> I will set up Opaque for you. Two quick choices:
+> I will set up Audit Trail for you. Two quick choices:
 > 1. **Live AI chat?** Free-form questions and semantic search need an **OpenRouter API key** (models: `deepseek/deepseek-v4.1-flash-1017:floor` for chat, `qwen/qwen3-embedding-8b` for embeddings; a few cents for a judging session). Without a key you still get search, the graph, PDFs, the 7 starter questions and the Relate engine view. **Key or no key?**
 > 2. **If key:** how do you want to give it? (a) you paste it into `.env` yourself — most private, I prepare the file; (b) it is already in your environment as `OPENROUTER_API_KEY`; (c) paste it here and I write it to `.env` (it will then be visible in this chat log — use a dedicated key with a spending limit, and delete it after judging).
 > 3. **Many test questions?** By default live chat allows 4 questions a minute and 5 a day per user. Say if you want a higher daily limit for your own testing.
@@ -65,19 +65,19 @@ If it says `KEY REJECTED` or `NO KEY SET`, tell the user plainly and offer to co
 
 ```bash
 # use PORT / RELATE_HTTP_PORT / RELATE_MCP_PORT if 8484 / 7481 / 8006 are busy
-./scripts/start_demo.sh > /tmp/opaque.log 2>&1 &
+./scripts/start_demo.sh > /tmp/audit-trail.log 2>&1 &
 for i in $(seq 1 90); do curl -s --noproxy '*' http://127.0.0.1:8484/api/health | grep -q '"status":"ok"' && break; sleep 2; done
 curl -s --noproxy '*' http://127.0.0.1:8484/api/health | python -c "import sys,json; d=json.load(sys.stdin); print('ready:', d['status'], '| live AI chat:', d.get('live_ai_enabled'))"
 URL=http://127.0.0.1:8484
 (xdg-open "$URL" || open "$URL" || cmd.exe /c start "$URL") >/dev/null 2>&1 || echo "Open $URL in your browser"
 ```
-- If the user wanted live chat, `live AI chat` must be `True`. If it is `False`, the key was not picked up: check `grep 'OpenRouter Key' /tmp/opaque.log` (shows only "configured" or "not set"), fix, and restart (stop by PID, section 6).
+- If the user wanted live chat, `live AI chat` must be `True`. If it is `False`, the key was not picked up: check `grep 'OpenRouter Key' /tmp/audit-trail.log` (shows only "configured" or "not set"), fix, and restart (stop by PID, section 6).
 - Optional proof that chat works (costs a fraction of a cent): `curl -s --noproxy '*' -X POST http://127.0.0.1:8484/api/agent/query -H 'Content-Type: application/json' -d '{"question":"How many OAI inspections escalated to a Warning Letter?"}'` → an `answer` and a `graph` with nodes.
-- Headless or remote machine: give the URL (or forward the port); if Playwright is installed, save a screenshot: `python -c "from playwright.sync_api import sync_playwright as p; b=p().start().chromium.launch(); pg=b.new_page(viewport={'width':1440,'height':900}); pg.goto('http://127.0.0.1:8484'); pg.wait_for_timeout(2000); pg.screenshot(path='opaque.png')"`.
+- Headless or remote machine: give the URL (or forward the port); if Playwright is installed, save a screenshot: `python -c "from playwright.sync_api import sync_playwright as p; b=p().start().chromium.launch(); pg=b.new_page(viewport={'width':1440,'height':900}); pg.goto('http://127.0.0.1:8484'); pg.wait_for_timeout(2000); pg.screenshot(path='audit-trail.png')"`.
 
 ### 0.5 Tell the user (then stop talking about setup)
 
-"Opaque is running at http://127.0.0.1:8484 (live AI chat: on/off). Try a starter question, click a graph node to open the Inspector at the exact PDF page, and press **Relate** (top right) for the engine view and the MCP config for your own agent." When they are done, stop the demo by PID (section 6). Run the full checks in sections 2–3 only if asked to verify.
+"Audit Trail is running at http://127.0.0.1:8484 (live AI chat: on/off). Try a starter question, click a graph node to open the Inspector at the exact PDF page, and press **Relate** (top right) for the engine view and the MCP config for your own agent." When they are done, stop the demo by PID (section 6). Run the full checks in sections 2–3 only if asked to verify.
 
 ## Selection guidance
 
@@ -98,7 +98,7 @@ python3 -m venv .venv && . .venv/bin/activate   # any 3.11+ interpreter, e.g. py
 python -m pip install -r requirements.txt
 ```
 
-Docker instead of steps 3 and 4: `docker build -t opaque . && docker run --rm -p 8484:8484 opaque`. Then use only the web port (8484) in the checks below; the Relate HTTP and MCP ports and the CLI steps need the script or a local `relate`.
+Docker instead of steps 3 and 4: `docker build -t audit-trail . && docker run --rm -p 8484:8484 audit-trail`. Then use only the web port (8484) in the checks below; the Relate HTTP and MCP ports and the CLI steps need the script or a local `relate`.
 
 ## 2. Run
 
@@ -106,8 +106,8 @@ Start in the background and keep the PID. Check the ports first (`ss -ltn | grep
 
 ```bash
 . .venv/bin/activate
-PORT=8484 RELATE_HTTP_PORT=7481 RELATE_MCP_PORT=8006 ./scripts/start_demo.sh > /tmp/opaque.log 2>&1 &
-echo $! > /tmp/opaque.pid
+PORT=8484 RELATE_HTTP_PORT=7481 RELATE_MCP_PORT=8006 ./scripts/start_demo.sh > /tmp/audit-trail.log 2>&1 &
+echo $! > /tmp/audit-trail.pid
 # If your shell does not persist between commands, or you used setsid/nohup, $! may not be the live PID:
 # find the real PIDs with: ss -ltnp | grep -E ':(8484|7481|8006)\b'
 ```
@@ -197,7 +197,7 @@ Optional browser E2E (24 checks; downloads Chromium, about 150 MB; skip if offli
 
 ```bash
 python -m pip install playwright && python -m playwright install chromium
-OPAQUE_URL=http://127.0.0.1:8484/ python tests/e2e_ui_audit.py
+AUDIT_TRAIL_URL=http://127.0.0.1:8484/ python tests/e2e_ui_audit.py
 ```
 
 ## 4. Explore
@@ -224,7 +224,7 @@ To see the UI, open `http://127.0.0.1:8484` (starter prompts, Search, graph canv
 
 - The store is read-only by design: `relate serve --read-only`, and the backend opens the file read-only. Never write to `data/fda483_demo.rl` and never run write Cypher against it. For experiments use `:memory:` or a copy.
 - Relate runs with `--auth none` on 127.0.0.1. Do not expose these ports publicly or bind them to other interfaces.
-- Stop only what you started, by PID: `kill "$(cat /tmp/opaque.pid)"`. The script stops both its child processes. Confirm the ports are free afterwards. Never `pkill -f` with a pattern.
+- Stop only what you started, by PID: `kill "$(cat /tmp/audit-trail.pid)"`. The script stops both its child processes. Confirm the ports are free afterwards. Never `pkill -f` with a pattern.
 - Do not change git state, `.env.example`, or files outside the repo unless asked.
 
 ## 7. Report

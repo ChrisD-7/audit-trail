@@ -63,14 +63,14 @@ export function TopBar({
             type="button"
             onClick={onGoHome}
             className="flex items-center gap-2.5 shrink-0 bg-transparent border-0 p-0 cursor-pointer hover:opacity-85 transition-opacity"
-            title="Return to Opaque start screen"
+            title="Return to Audit Trail start screen"
           >
             <span
               className="size-2.5 rounded-[3px] inline-block bg-[var(--brand)] shrink-0"
               aria-hidden="true"
             />
             <h1 className="m-0 text-[14px] font-semibold tracking-tight text-[var(--ink)] whitespace-nowrap">
-              Opaque
+              Audit Trail
             </h1>
           </button>
 

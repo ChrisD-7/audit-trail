@@ -1,4 +1,4 @@
-# Opaque: ready Cypher queries
+# Audit Trail: ready Cypher queries
 
 Run each query from the repo root with the CLI (read-only, works while the demo is running):
 

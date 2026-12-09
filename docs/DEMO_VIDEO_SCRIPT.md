@@ -1,4 +1,4 @@
-# Opaque: Demo Video Script (target 1:48, hard cap 2:00)
+# Audit Trail: Demo Video Script (target 1:48, hard cap 2:00)
 
 Record your own screen and voice. Public video, no login. The video must show the key-dependent features working (live chat agent) and Relate clearly (single `.rl` file, `relate serve`, engine popover, MCP client).
 
@@ -6,13 +6,13 @@ Record your own screen and voice. Public video, no login. The video must show th
 
 | Time | On screen | Voice-over | Words |
 |---|---|---|---|
-| 0:00-0:12 | Browser on the landing page, then the dark chat view with the RelateGraph canvas visible. | "FDA Form 483s, Warning Letters and Recalls live in separate systems and scanned PDFs. Quality teams, auditors and investors stitch them together by hand. Opaque connects them in one graph." | 30 |
+| 0:00-0:12 | Browser on the landing page, then the dark chat view with the RelateGraph canvas visible. | "FDA Form 483s, Warning Letters and Recalls live in separate systems and scanned PDFs. Quality teams, auditors and investors stitch them together by hand. Audit Trail connects them in one graph." | 30 |
 | 0:12-0:27 | Terminal, large font. Type `./scripts/start_demo.sh` (already warm: show its output lines "relate serve ... HTTP 7481 / MCP 8006"). Then type `ls -lh data/fda483_demo.rl` (shows 86M). | "One command starts it. The whole graph is a single eighty-six-megabyte Relate file. The app opens it in-process, and relate serve shares it with AI agents over MCP." | 28 |
 | 0:27-1:02 | Switch to browser. Click the chat box ("Ask a question or follow up"), paste the question below, press Enter. Show the tool steps streaming (Cypher in code blocks, row counts, ms), then the answer table and the RelateGraph filling with Establishment, Inspection, WarningLetter, Recall nodes. | "Now a question no single FDA system answers: how did Magellan Diagnostics go from a Form 483 to a Warning Letter to a Recall? The agent writes Cypher against Relate. It finds the establishment, follows the escalation edge, one hundred sixteen days to the Warning Letter, then its recalls. Every query is shown, and the same hops build the graph on the right." | 63 |
 | 1:02-1:20 | Click the Observation #4 node (or the `[... Obs #4 · p.4]` citation chip). Inspector opens the Form 483 PDF at page 4. Click "Download PDF". | "Every claim cites its source. Click an observation and the Inspector opens the exact page of the original Form 483. One click downloads the PDF." | 25 |
 | 1:20-1:23 | Pan to the top of the Inspector: red `OAI` badge next to the FDA Verified badge, and the chip `21 CFR 820.100(a) · Cite 3130` under Official Citation. | "FDA classified this inspection OAI, and the chip shows FDA's official citation." | 12 |
 | 1:23-1:40 | Click the top-right "Relate" button: nodes, relationships, indexes 25/25 online, last query ms, access badge "embedded · in-process". Click "Copy MCP config". Cut to terminal: run the MCP command from "Fallbacks" (or Claude Code with the server added) returning Magellan, 116 days, 6 recalls. | "The Relate button shows the live engine: nodes, relationships, twenty-five of twenty-five indexes online and query time in milliseconds. Copy the MCP config, and an agent such as Claude Code queries the same file over MCP." | 36 |
-| 1:40-1:48 | Full-screen title card or README top with repo URL: `github.com/ChrisD-7/fda483-relate`. | "Opaque, for regulatory teams, auditors and investors. A single-file Relate store, MIT licensed, on GitHub." | 15 |
+| 1:40-1:48 | Full-screen title card or README top with repo URL: `github.com/ChrisD-7/audit-trail`. | "Audit Trail, for regulatory teams, auditors and investors. A single-file Relate store, MIT licensed, on GitHub." | 15 |
 
 Total spoken: about 209 words, about 1:24 at 150 wpm. The rest of the 1:48 is silent screen time (typing, the live agent wait of about 12 s, clicks), so speak at a relaxed pace and let the steps stream. If it runs over 1:55, trim the terminal segment, not the chat.
 
@@ -25,7 +25,7 @@ Why this one: the Magellan Form 483 has a bundled PDF, escalated in 116 days (CM
 2. The bundled store is a 280-inspection subset: expect 6 Magellan recalls on the establishment (2 of them tied to the inspection), not the larger store's count. Do not rehearse against any other build.
 3. Pre-warm: ask the question once, then reload. Answers are cached in memory only (same process, same store), so do not restart the script between rehearsal and recording. A repeat of the exact question replays instantly from cache (steps still stream). For a truly live take, change the wording slightly (about 12 s of live agent time).
 4. Browser 1440x900 (or 1920x1080), dark theme, zoom 100%, bookmarks bar hidden, other tabs closed, notifications off. Terminal font 20pt or larger, clear history, `cd` into the repo first.
-5. Install the MCP client ahead of time: `claude mcp add --transport http opaque-fda483 http://127.0.0.1:8006`.
+5. Install the MCP client ahead of time: `claude mcp add --transport http audit-trail-fda483 http://127.0.0.1:8006`.
 
 ## Shot checklist
 - [ ] Landing page and chat view in dark theme, no personal data or bookmarks visible
@@ -53,11 +53,11 @@ curl -s -X POST http://127.0.0.1:8006 -H 'Content-Type: application/json' -H 'Ac
 
 ## Upload notes
 - YouTube, visibility Public or Unlisted (must play without login). Check the link in a private window.
-- Title: `Opaque: FDA Form 483 to Warning Letter to Recall in one Relate graph`
+- Title: `Audit Trail: FDA Form 483 to Warning Letter to Recall in one Relate graph`
 - Description template:
   ```
-  Opaque links FDA Form 483s, Warning Letters and Recalls in a single-file Relate graph, with a live multi-hop agent, page-level PDF citations, and an MCP server over the same store.
-  Repo (MIT): https://github.com/ChrisD-7/fda483-relate
+  Audit Trail links FDA Form 483s, Warning Letters and Recalls in a single-file Relate graph, with a live multi-hop agent, page-level PDF citations, and an MCP server over the same store.
+  Repo (MIT): https://github.com/ChrisD-7/audit-trail
   Built for the Relate by Neo4j hackathon. Public FDA records only.
   ```
 - After uploading, add the video link to the README and the Devpost submission.

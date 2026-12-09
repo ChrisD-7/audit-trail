@@ -15,7 +15,7 @@ import {
 } from '../lib/relateGraph'
 import type { NormalizedGraphEdge, NormalizedGraphNode } from '../types/api'
 
-const LAYOUT_MODE_KEY = 'opaque.graphLayoutMode'
+const LAYOUT_MODE_KEY = 'audit-trail.graphLayoutMode'
 
 function readStoredLayoutMode(): GraphLayoutMode {
   try {
