@@ -1353,6 +1353,7 @@ export class RelateGraphEngine {
       const lay = this.cleanLayout!
       const routed: RoutedEdge[] = []
       const linkEdges: EngineEdge[] = []
+      const busEdges: EngineEdge[] = []
       liveEdges = []
       const isForward = (a: CardBox, b: CardBox) =>
         a.cx + a.w / 2 + 12 < b.cx - b.w / 2
@@ -1364,6 +1365,10 @@ export class RelateGraphEngine {
           !!A && !!B && hasLinkGap(A, B) && !layerSkips(boxes, e.a, e.b)
         if (this.edgeStyle === 'curved' && adjacent) {
           linkEdges.push(e)
+          return
+        }
+        if (this.edgeStyle === 'ortho' && adjacent) {
+          busEdges.push(e)
           return
         }
         const pa = lay.positions[e.a]
@@ -1390,6 +1395,15 @@ export class RelateGraphEngine {
           liveEdges.push(e)
         }
       })
+      this.drawBusEdgesAndChips(
+        c,
+        pal,
+        busEdges,
+        boxes,
+        focusIndex,
+        hasExplicitFocus,
+        labelChips,
+      )
       this.drawLinkEdgesAndChips(
         c,
         pal,
@@ -1686,6 +1700,138 @@ export class RelateGraphEngine {
         candidates: [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7].map((u) =>
           evalSegmentedCurveAt(f.segs, u),
         ),
+        hitsOther: () => false,
+      })),
+      boxes,
+      labelChips,
+      hasExplicitFocus,
+    )
+  }
+
+  /**
+   * Ortho style: bus routing. Edges leaving a card share one short stub and ONE
+   * vertical spine at a fixed offset; each child branches off the spine with a
+   * rounded quarter-circle elbow into a straight horizontal run to its card.
+   * A child level with the parent gets a straight line. Open chevron arrowheads.
+   */
+  private drawBusEdgesAndChips(
+    c: CanvasRenderingContext2D,
+    pal: Palette,
+    items: EngineEdge[],
+    boxes: CardBox[],
+    focusIndex: number,
+    hasExplicitFocus: boolean,
+    labelChips: Array<[number, number, number]>,
+  ): void {
+    if (!items.length) return
+    const R = 10
+    const groups = new Map<string, EngineEdge[]>()
+    for (const e of items) {
+      const dir = boxes[e.a].cx < boxes[e.b].cx ? 1 : -1
+      const k = `${e.a}|${dir}`
+      const g = groups.get(k)
+      if (g) g.push(e)
+      else groups.set(k, [e])
+    }
+    interface Bus {
+      e: EngineEdge
+      hot: boolean
+      dir: number
+      x0: number
+      y0: number
+      xs: number
+      x1: number
+      y1: number
+    }
+    const buses: Bus[] = []
+    const pairSeen = new Map<string, number>()
+    const pairCount = new Map<string, number>()
+    const pairKey = (e: EngineEdge) => `${Math.min(e.a, e.b)}|${Math.max(e.a, e.b)}`
+    items.forEach((e) => pairCount.set(pairKey(e), (pairCount.get(pairKey(e)) ?? 0) + 1))
+    groups.forEach((g, k) => {
+      const dir = Number(k.split('|')[1])
+      const A = boxes[g[0].a]
+      const x0 = A.cx + (dir * A.w) / 2
+      const ys = g.map((e) => boxes[e.b].cy)
+      const lo = Math.min(...ys, A.cy) - 4
+      const hi = Math.max(...ys, A.cy) + 4
+      const minGap = Math.min(
+        ...g.map((e) => Math.abs(boxes[e.b].cx - (dir * boxes[e.b].w) / 2 - x0)),
+      )
+      let off = Math.max(8, Math.min(12, minGap / 2))
+      // Keep the spine clear of wider cards sharing the parent's column.
+      boxes.forEach((b, i) => {
+        if (i === g[0].a || g.some((e) => e.b === i)) return
+        if (b.cy + b.h / 2 < lo || b.cy - b.h / 2 > hi) return
+        const near = dir > 0 ? b.cx - b.w / 2 : b.cx + b.w / 2
+        const far = dir > 0 ? b.cx + b.w / 2 : b.cx - b.w / 2
+        if (dir * (near - x0) < off + 6 && dir * (far - x0) > -1) {
+          off = Math.max(off, dir * (far - x0) + 14)
+        }
+      })
+      if (off > minGap - 12) off = Math.max(8, minGap / 2)
+      g.forEach((e) => {
+        const B = boxes[e.b]
+        const pk = pairKey(e)
+        const n = pairCount.get(pk) ?? 1
+        const rank = pairSeen.get(pk) ?? 0
+        pairSeen.set(pk, rank + 1)
+        const dy = n > 1 ? (rank - (n - 1) / 2) * 7 : 0
+        buses.push({
+          e,
+          hot: e.a === focusIndex || e.b === focusIndex,
+          dir,
+          x0,
+          y0: A.cy,
+          xs: x0 + dir * off,
+          x1: B.cx - (dir * B.w) / 2,
+          y1: B.cy + dy,
+        })
+      })
+    })
+    const ordered = [...buses].sort((a, b) => Number(a.hot) - Number(b.hot))
+    ordered.forEach((b) => {
+      const stroke = b.hot ? (hasExplicitFocus ? pal.edgeHot : pal.ink) : pal.edgeMuted
+      c.strokeStyle = stroke
+      c.globalAlpha = b.hot ? 0.94 : 0.7
+      c.lineWidth = b.hot ? 1.6 : 1.25
+      c.lineJoin = 'round'
+      c.lineCap = 'round'
+      c.beginPath()
+      c.moveTo(b.x0, b.y0)
+      const dy = b.y1 - b.y0
+      if (Math.abs(dy) < 0.5) {
+        c.lineTo(b.x1 - b.dir * 5, b.y1)
+      } else {
+        const sy = Math.sign(dy)
+        const r = Math.min(R, Math.abs(dy) / 2, Math.abs(b.xs - b.x0), Math.abs(b.x1 - b.xs) - 5)
+        c.lineTo(b.xs - b.dir * r, b.y0)
+        c.quadraticCurveTo(b.xs, b.y0, b.xs, b.y0 + sy * r)
+        c.lineTo(b.xs, b.y1 - sy * r)
+        c.quadraticCurveTo(b.xs, b.y1, b.xs + b.dir * r, b.y1)
+        c.lineTo(b.x1 - b.dir * 5, b.y1)
+      }
+      c.stroke()
+      // Open chevron arrowhead at the child end only.
+      c.beginPath()
+      c.moveTo(b.x1 - b.dir * 5, b.y1 - 3.2)
+      c.lineTo(b.x1, b.y1)
+      c.lineTo(b.x1 - b.dir * 5, b.y1 + 3.2)
+      c.stroke()
+      c.lineCap = 'butt'
+      c.globalAlpha = 1
+    })
+    this.paintEdgeChips(
+      c,
+      pal,
+      ordered.map((b) => ({
+        rel: chipLabel(b.e),
+        bundle: `${b.e.a}|${b.e.rel}`,
+        hot: b.hot,
+        candidates: [0.55, 0.65, 0.45, 0.75, 0.35].map((u) => ({
+          x: b.xs + b.dir * (Math.abs(b.x1 - b.xs) * u),
+          y: b.y1,
+        })),
         hitsOther: () => false,
       })),
       boxes,
