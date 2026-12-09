@@ -267,7 +267,10 @@ The bundled store is a curated subset of public FDA records; the full dataset an
 ## Disclosures
 
 - **Prior work:** The public FDA documents in the bundled store were OCR'd and structured, and a first version of the inspection graph schema was designed, with the author's own earlier private data pipeline before the contest period. That pipeline is not part of this repository or this submission. Built during the contest period (Nov 11 – Dec 11, 2026): the port of the graph to Relate and its extension with Warning Letters, Recalls, FDA inspection classification and official citations, page-level PDF provenance and vector/fulltext indexes; the bundled `.rl` store; and everything in this repository (backend, frontend, chat agent, tests).
-- **AI tools used to build it:** Developed with Claude Code (Anthropic) as an AI coding assistant.
+- **AI tools used to build it:**
+  - Claude Code (Anthropic) and Google Antigravity: AI coding tools used to write and edit the code.
+  - Google Gemini: OCR and text extraction of the FDA Form 483 PDFs in the earlier private data pipeline (the source of the `observation_text_gemini` field). The pipeline is not part of this repository.
+  - Gemini TTS (Google): narration of the demo video.
 - **AI models at runtime (via OpenRouter, key supplied by the user):**
   - Chat agent: `deepseek/deepseek-v4.1-flash-1017:floor`, locked; requests to use another model are rejected.
   - Embeddings: `qwen/qwen3-embedding-8b`, 2048-d.

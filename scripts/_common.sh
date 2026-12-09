@@ -4,16 +4,8 @@
 set -euo pipefail
 
 resolve_python() {
-    if [ -n "${CONDA_PYTHON:-}" ] && [ -x "$CONDA_PYTHON" ]; then
-        printf '%s\n' "$CONDA_PYTHON"
-        return 0
-    fi
     if [ -n "${PYTHON_BIN:-}" ] && [ -x "$PYTHON_BIN" ]; then
         printf '%s\n' "$PYTHON_BIN"
-        return 0
-    fi
-    if [ -n "${HOME:-}" ] && [ -x "${HOME}/miniconda3/envs/fda-project/bin/python" ]; then
-        printf '%s\n' "${HOME}/miniconda3/envs/fda-project/bin/python"
         return 0
     fi
     if command -v python3 >/dev/null 2>&1; then
@@ -24,7 +16,7 @@ resolve_python() {
         command -v python
         return 0
     fi
-    echo "ERROR: Python interpreter not found. Activate a Python 3.11+ environment or set CONDA_PYTHON." >&2
+    echo "ERROR: Python interpreter not found. Activate a Python 3.11+ environment or set PYTHON_BIN." >&2
     return 1
 }
 
