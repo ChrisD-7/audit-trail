@@ -336,7 +336,7 @@ def main() -> int:
         else:
             check("recall_download_pdf_standardized", False, "No Recall search hits found")
 
-        # 8. Graph layout toggle (Clean/Classic) + fan-out collapse/expand on the FEI graph
+        # 8. Graph view toggle (Classic/Curved) + fan-out collapse/expand on the FEI graph
         active_search.locator("label[for='search-scope-483_docs']").click()
         page.wait_for_timeout(300)
         search_input.fill("H & P Industries")
@@ -344,17 +344,30 @@ def main() -> int:
         page.wait_for_timeout(1500)
         fei_btn = active_search.locator("button[aria-label^='View FEI Graph for H']").first
         canvas = page.locator("section[aria-label='RelateGraph Canvas'] canvas")
-        toggle = page.locator("[data-testid='graph-layout-toggle']")
+        toggle = page.locator("[data-testid='graph-view-toggle']")
         if fei_btn.count() > 0:
             fei_btn.click()
             page.wait_for_timeout(2500)
             ds = lambda name: canvas.evaluate(f"el => el.dataset.{name}")  # noqa: E731
-            check(
-                "graph_layout_toggle_default_clean",
-                toggle.get_attribute("data-layout-mode") == "clean" and ds("layoutMode") == "clean",
-                f"toggle={toggle.get_attribute('data-layout-mode')!r} canvas={ds('layoutMode')!r}",
-            )
             n_raw = int(re.search(r"with (\d+) nodes", canvas.get_attribute("aria-label") or "").group(1))
+            check(
+                "graph_view_default_curved",
+                toggle.get_attribute("data-view") == "curved"
+                and ds("layoutMode") == "clean"
+                and ds("edgeStyle") == "curved",
+                f"view={toggle.get_attribute('data-view')!r} layout={ds('layoutMode')!r} edges={ds('edgeStyle')!r}",
+            )
+            toggle.locator("button[data-view-option='classic']").click()
+            page.wait_for_timeout(2500)
+            stored = page.evaluate("localStorage.getItem('audit-trail.graphLayoutMode')")
+            check(
+                "graph_view_classic",
+                toggle.get_attribute("data-view") == "classic"
+                and ds("layoutMode") == "clean"
+                and ds("edgeStyle") == "ortho"
+                and stored == "view:classic",
+                f"view={toggle.get_attribute('data-view')!r} layout={ds('layoutMode')!r} edges={ds('edgeStyle')!r} stored={stored!r}",
+            )
             n_collapsed = int(ds("viewNodes"))
             collapsed = int(ds("collapsedStacks"))
             centers = json.loads(ds("stackCenters"))
@@ -383,44 +396,24 @@ def main() -> int:
                 and n_recollapsed == n_collapsed,
                 f"collapsed={n_collapsed} expanded={n_expanded} recollapsed={n_recollapsed}",
             )
-            # Edge-style toggle in Clean mode: Curved <-> Ortho, layout must not move.
-            edge_btn = page.locator("button[data-edge-style]")
-            before_style = edge_btn.get_attribute("data-edge-style")
-            centers_before = ds("stackCenters")
-            edge_btn.click()
-            page.wait_for_timeout(800)
-            after_style = edge_btn.get_attribute("data-edge-style")
-            centers_after = ds("stackCenters")
-            check(
-                "graph_edge_style_toggle_clean",
-                before_style == "curved"
-                and after_style == "ortho"
-                and ds("edgeStyle") == "ortho"
-                and ds("layoutMode") == "clean"
-                and centers_before == centers_after,
-                f"{before_style!r}->{after_style!r} canvas={ds('edgeStyle')!r} layout_moved={centers_before != centers_after}",
-            )
-            edge_btn.click()
-            page.wait_for_timeout(500)
-            toggle.click()
+            # Back to the Curved view: Clean layout with Curved edges.
+            toggle.locator("button[data-view-option='curved']").click()
             page.wait_for_timeout(1200)
             stored = page.evaluate("localStorage.getItem('audit-trail.graphLayoutMode')")
             check(
-                "graph_layout_toggle_classic",
-                toggle.get_attribute("data-layout-mode") == "classic"
-                and ds("layoutMode") == "classic"
-                and int(ds("viewNodes")) == n_raw
-                and int(ds("stackCount")) == 0
-                and stored == "classic",
-                f"mode={ds('layoutMode')!r} view_nodes={ds('viewNodes')} stored={stored!r}",
+                "graph_view_curved",
+                toggle.get_attribute("data-view") == "curved"
+                and ds("layoutMode") == "clean"
+                and ds("edgeStyle") == "curved"
+                and stored == "view:curved",
+                f"layout={ds('layoutMode')!r} edges={ds('edgeStyle')!r} view_nodes={ds('viewNodes')} stored={stored!r}",
             )
-            toggle.click()
-            page.wait_for_timeout(1200)
         else:
-            check("graph_layout_toggle_default_clean", False, "H & P FEI Graph button not found")
+            check("graph_view_default_curved", False, "H & P FEI Graph button not found")
+            check("graph_view_classic", False, "H & P FEI Graph button not found")
             check("graph_clean_collapses_fanout", False, "H & P FEI Graph button not found")
             check("graph_stack_expand_collapse", False, "H & P FEI Graph button not found")
-            check("graph_layout_toggle_classic", False, "H & P FEI Graph button not found")
+            check("graph_view_curved", False, "H & P FEI Graph button not found")
 
         check("zero_console_errors", len(console_errors) == 0, f"console_errors={console_errors}")
         check("zero_page_errors", len(page_errors) == 0, f"page_errors={page_errors}")

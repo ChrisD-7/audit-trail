@@ -199,6 +199,7 @@ export function loadElk(): Promise<ElkLike> {
 
 export const ELK_OPTIONS: Record<string, string> = {
   'elk.algorithm': 'layered',
+  'elk.randomSeed': '2',
   'elk.direction': 'RIGHT',
   'elk.edgeRouting': 'ORTHOGONAL',
   'elk.partitioning.activate': 'true',
@@ -212,10 +213,12 @@ export const ELK_OPTIONS: Record<string, string> = {
   'elk.layered.spacing.edgeEdgeBetweenLayers': '14',
   'elk.layered.crossingMinimization.strategy': 'LAYER_SWEEP',
   'elk.layered.crossingMinimization.greedySwitch.type': 'TWO_SIDED',
-  'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
+  'elk.layered.crossingMinimization.greedySwitchHierarchical.type': 'TWO_SIDED',
+  'elk.layered.crossingMinimization.greedySwitch.activationThreshold': '0',
+  'elk.layered.considerModelOrder.strategy': 'NONE',
   'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
   'elk.layered.nodePlacement.favorStraightEdges': 'true',
-  'elk.layered.thoroughness': '30',
+  'elk.layered.thoroughness': '100',
   'elk.layered.mergeEdges': 'false',
   'elk.layered.edgeRouting.selfLoopDistribution': 'EQUALLY',
 }

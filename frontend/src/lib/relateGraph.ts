@@ -332,6 +332,19 @@ function evalSegmentedCurveAt(segs: CubicSegment[], u: number): Point2D {
   return evalCubic(segs[idx], scaled - idx)
 }
 
+/** True when another card sits wholly between the two facing anchors. */
+function wholeCardBetween(boxes: CardBox[], ia: number, ib: number): boolean {
+  const a = boxes[ia]
+  const b = boxes[ib]
+  const left = a.cx < b.cx ? a : b
+  const right = a.cx < b.cx ? b : a
+  const x0 = left.cx + left.w / 2
+  const x1 = right.cx - right.w / 2
+  return boxes.some(
+    (o, i) => i !== ia && i !== ib && o.cx - o.w / 2 > x0 + 4 && o.cx + o.w / 2 < x1 - 4,
+  )
+}
+
 /** True when two cards sit in different columns, so a horizontal link can join them. */
 function hasLinkGap(a: CardBox, b: CardBox): boolean {
   return a.cx + a.w / 2 + 12 < b.cx - b.w / 2 || b.cx + b.w / 2 + 12 < a.cx - a.w / 2
@@ -1348,7 +1361,11 @@ export class RelateGraphEngine {
     // Clean mode: edges follow the ELK routes while a card still sits where ELK
     // put it; edges touching a dragged / gliding card fall back to live routing.
     let liveEdges: EngineEdge[] = edges
-    const flowItems: Array<{ e: EngineEdge; route: Array<[number, number]> | null }> = []
+    const flowItems: Array<{
+      e: EngineEdge
+      route: Array<[number, number]> | null
+      rev?: boolean
+    }> = []
     if (this.useClean()) {
       const lay = this.cleanLayout!
       const routed: RoutedEdge[] = []
@@ -1363,7 +1380,7 @@ export class RelateGraphEngine {
         const B = boxes[e.b]
         const adjacent =
           !!A && !!B && hasLinkGap(A, B) && !layerSkips(boxes, e.a, e.b)
-        if (this.edgeStyle === 'curved' && adjacent) {
+        if (this.edgeStyle === 'curved' && !!A && !!B && hasLinkGap(A, B) && !wholeCardBetween(boxes, e.a, e.b)) {
           linkEdges.push(e)
           return
         }
@@ -1384,6 +1401,10 @@ export class RelateGraphEngine {
             flowItems.push({ e, route })
             return
           }
+          if (this.edgeStyle === 'curved' && isForward(B, A)) {
+            flowItems.push({ e, route, rev: true })
+            return
+          }
           routed.push({
             e,
             pts: route,
@@ -1391,6 +1412,8 @@ export class RelateGraphEngine {
           })
         } else if (this.edgeStyle === 'curved' && A && B && isForward(A, B)) {
           flowItems.push({ e, route: null })
+        } else if (this.edgeStyle === 'curved' && A && B && isForward(B, A)) {
+          flowItems.push({ e, route: null, rev: true })
         } else {
           liveEdges.push(e)
         }
@@ -1843,7 +1866,7 @@ export class RelateGraphEngine {
   private drawFlowEdgesAndChips(
     c: CanvasRenderingContext2D,
     pal: Palette,
-    items: Array<{ e: EngineEdge; route: Array<[number, number]> | null }>,
+    items: Array<{ e: EngineEdge; route: Array<[number, number]> | null; rev?: boolean }>,
     routedFallback: RoutedEdge[],
     boxes: CardBox[],
     focusIndex: number,
@@ -1859,17 +1882,20 @@ export class RelateGraphEngine {
     }
     const flows: Flow[] = []
     for (const it of items) {
-      const A = boxes[it.e.a]
-      const B = boxes[it.e.b]
+      const ia = it.rev ? it.e.b : it.e.a
+      const ib = it.rev ? it.e.a : it.e.b
+      const A = boxes[ia]
+      const B = boxes[ib]
       const hot = it.e.a === focusIndex || it.e.b === focusIndex
       const width = Math.min(2.2, 1.1 + 0.2 * Math.max(0, (it.e.count || 1) - 1))
       const p0 = { x: A.cx + A.w / 2, y: A.cy }
       const p3 = { x: B.cx - B.w / 2, y: B.cy }
       const skips = boxes.some(
-        (b, i) => i !== it.e.a && i !== it.e.b && b.cx > p0.x + 4 && b.cx < p3.x - 4,
+        (b, i) => i !== ia && i !== ib && b.cx > p0.x + 4 && b.cx < p3.x - 4,
       )
       const r: Array<[number, number]> = []
-      for (const q of it.route ?? []) {
+      const routePts = it.rev ? [...(it.route ?? [])].reverse() : (it.route ?? [])
+      for (const q of routePts) {
         const l = r[r.length - 1]
         if (!l || Math.hypot(l[0] - q[0], l[1] - q[1]) > 0.5) r.push(q)
       }

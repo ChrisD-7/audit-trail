@@ -17,19 +17,27 @@ import type { NormalizedGraphEdge, NormalizedGraphNode } from '../types/api'
 
 const LAYOUT_MODE_KEY = 'audit-trail.graphLayoutMode'
 
-function readStoredLayoutMode(): GraphLayoutMode {
+type GraphView = 'classic' | 'curved'
+
+/** Classic = Clean layout + Ortho bus edges. Curved = Clean layout + Curved edges. */
+const VIEW_PARTS: Record<GraphView, { layout: GraphLayoutMode; style: GraphEdgeStyle }> = {
+  classic: { layout: 'clean', style: 'ortho' },
+  curved: { layout: 'clean', style: 'curved' },
+}
+
+function readStoredView(): GraphView {
   try {
-    return window.localStorage.getItem(LAYOUT_MODE_KEY) === 'classic'
-      ? 'classic'
-      : 'clean'
+    const v = window.localStorage.getItem(LAYOUT_MODE_KEY)
+    if (v === 'view:classic' || v === 'clean') return 'classic'
+    return 'curved' // 'view:curved', old 'classic' layout, or nothing stored
   } catch {
-    return 'clean'
+    return 'curved'
   }
 }
 
-function storeLayoutMode(mode: GraphLayoutMode): void {
+function storeView(view: GraphView): void {
   try {
-    window.localStorage.setItem(LAYOUT_MODE_KEY, mode)
+    window.localStorage.setItem(LAYOUT_MODE_KEY, `view:${view}`)
   } catch {
     /* storage unavailable: choice just is not remembered */
   }
@@ -64,8 +72,9 @@ export function RelateGraphCanvas({
   const [draggingNode, setDraggingNode] = useState(false)
   const [panning, setPanning] = useState(false)
   const [hasMovedNodes, setHasMovedNodes] = useState(false)
-  const [edgeStyle, setEdgeStyle] = useState<GraphEdgeStyle>('curved')
-  const [layoutMode, setLayoutMode] = useState<GraphLayoutMode>(readStoredLayoutMode)
+  const [view, setView] = useState<GraphView>(readStoredView)
+  const edgeStyle = VIEW_PARTS[view].style
+  const layoutMode = VIEW_PARTS[view].layout
   const layoutModeRef = useRef<GraphLayoutMode>(layoutMode)
   const selectedKeyRef = useRef<string | null>(selectedKey)
   const pointerStateRef = useRef<{
@@ -380,43 +389,38 @@ export function RelateGraphCanvas({
             <RotateCcw className="size-3" aria-hidden="true" />
             Reset
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              const next: GraphLayoutMode = layoutMode === 'clean' ? 'classic' : 'clean'
-              storeLayoutMode(next)
-              setLayoutMode(next)
-            }}
-            aria-label={`Graph layout: ${layoutMode === 'clean' ? 'Clean' : 'Classic'}. Click to switch.`}
-            aria-pressed={layoutMode === 'clean'}
-            data-testid="graph-layout-toggle"
-            data-layout-mode={layoutMode}
-            title="Clean: crossing-minimised layered layout with grouped fan-outs. Classic: original layout."
-            className={`px-2.5 py-1.5 text-[12px] font-medium border-l border-[var(--line)] inline-flex items-center cursor-pointer transition-colors ${
-              layoutMode === 'clean'
-                ? 'text-[var(--brand)] hover:bg-[var(--surface-3)]'
-                : 'text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-3)]'
-            }`}
+          <div
+            role="group"
+            aria-label="Graph view"
+            data-testid="graph-view-toggle"
+            data-view={view}
+            className="flex items-center border-l border-[var(--line)]"
           >
-            {layoutMode === 'clean' ? 'Clean' : 'Classic'}
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              setEdgeStyle((prev) => (prev === 'curved' ? 'ortho' : 'curved'))
-            }
-            aria-label={`Edge routing mode: ${edgeStyle === 'curved' ? 'Curved' : 'Ortho'}. Click to switch.`}
-            aria-pressed={edgeStyle === 'curved'}
-            data-edge-style={edgeStyle}
-            title="Curved: smooth flowing curves. Ortho: right-angle routes with rounded corners."
-            className={`px-2.5 py-1.5 text-[12px] font-medium border-l border-[var(--line)] inline-flex items-center cursor-pointer transition-colors ${
-              edgeStyle === 'curved'
-                ? 'text-[var(--brand)] hover:bg-[var(--surface-3)]'
-                : 'text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-3)]'
-            }`}
-          >
-            {edgeStyle === 'curved' ? 'Curved' : 'Ortho'}
-          </button>
+            {(['classic', 'curved'] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => {
+                  storeView(v)
+                  setView(v)
+                }}
+                aria-pressed={view === v}
+                data-view-option={v}
+                title={
+                  v === 'classic'
+                    ? 'Classic: layered layout with bus-routed right-angle edges.'
+                    : 'Curved: smooth flowing curves.'
+                }
+                className={`px-2.5 py-1.5 text-[12px] font-medium inline-flex items-center cursor-pointer transition-colors ${
+                  view === v
+                    ? 'text-[var(--brand)] bg-[var(--surface-3)]'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-3)]'
+                }`}
+              >
+                {v === 'classic' ? 'Classic' : 'Curved'}
+              </button>
+            ))}
+          </div>
         </div>
         )}
 

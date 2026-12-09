@@ -78,8 +78,8 @@ def main() -> int:
 
     hdr = (
         f"{'graph':<24}{'nodes':>6}{'edges':>6} | "
-        f"{'classic X':>9}{'thru':>5} | {'ortho X':>8}{'thru':>5}{'nodes':>6}{'edges':>6}"
-        f" | {'curved X':>9}{'thru':>5}"
+        f"{'legacy X':>9}{'thru':>5} | {'CLASSIC X':>9}{'thru':>5}{'nodes':>6}{'edges':>6}"
+        f" | {'CURVED X':>9}{'thru':>5}"
         f" | {'clean(no collapse) X':>21}{'thru':>5}"
     )
     print(hdr)
@@ -98,9 +98,9 @@ def main() -> int:
         if k["crossings"] > c["crossings"]:
             failures.append(f"{name}: clean crossings {k['crossings']} > classic {c['crossings']}")
         if k["throughCard"] != 0:
-            failures.append(f"{name}: ortho edge-through-card = {k['throughCard']}")
+            failures.append(f"{name}: Classic view (clean+ortho) edge-through-card = {k['throughCard']}")
         if v["throughCard"] != 0:
-            failures.append(f"{name}: curved edge-through-card = {v['throughCard']}")
+            failures.append(f"{name}: Curved view (clean+curved) edge-through-card = {v['throughCard']}")
         if v["crossings"] > c["crossings"]:
             failures.append(f"{name}: curved crossings {v['crossings']} > classic {c['crossings']}")
     tot = lambda key, m: sum(st[key][m] for _, st in rows)  # noqa: E731
@@ -112,7 +112,7 @@ def main() -> int:
     if failures:
         print("FAIL:\n  " + "\n  ".join(failures))
         return 1
-    print("OK: Ortho <= Classic and Curved <= Classic crossings, 0 edge-through-card for both")
+    print("OK: Classic view and Curved view <= legacy-layout crossings, 0 edge-through-card in both views")
     return 0
 
 
