@@ -360,7 +360,7 @@ async def test_engine_endpoint_mocked_basename_only_and_cached(tmp_path: Path):
             assert e["labels"][0] == {"label": "Observation", "count": 20}
             assert e["indexes_total"] == 3 and e["indexes_online"] == 2
             assert e["vector_indexes"] == ["doc_emb"] and e["fulltext_indexes"] == ["obs_text"]
-            assert e["mcp_url"] == "/mcp" and "http_api_url" not in e
+            assert e["mcp_url"].startswith("http://127.0.0.1") and "http_api_url" not in e
             assert str(tmp_path) not in r.text
             n_calls = len(calls)
             r2 = await client.get("/api/engine")

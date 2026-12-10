@@ -259,7 +259,8 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
                 store_size = round(os.stat(cfg.relate_store_path).st_size / (1024 * 1024), 2)
             except OSError:
                 store_size = None
-        public_mcp_url = os.environ.get("PUBLIC_MCP_URL", "").strip() or "/mcp"
+        # Local relate serve MCP URL by default (loopback only, so not reachable from outside); PUBLIC_MCP_URL overrides it for a hosted MCP endpoint.
+        public_mcp_url = os.environ.get("PUBLIC_MCP_URL", "").strip() or cfg.relate_mcp_url
         payload = {
             "engine": "Relate",
             "relate_version": cfg.relate_version,
