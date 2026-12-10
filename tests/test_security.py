@@ -246,6 +246,9 @@ async def test_free_form_not_cached_preset_cached(tmp_path):
 
 async def test_security_headers_docs_and_health_hygiene(tmp_path, monkeypatch):
     monkeypatch.delenv("ENABLE_API_DOCS", raising=False)
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<html></html>")
     app = create_app(_cfg(tmp_path))
     async with app.router.lifespan_context(app):
         async with await _client(app) as c:

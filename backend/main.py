@@ -710,6 +710,8 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
     @app.get("/{full_path:path}", include_in_schema=False)
     async def spa_fallback(full_path: str):
         norm = (full_path or "").lstrip("/")
+        if norm in ("docs", "redoc", "openapi.json") and not _docs_enabled():
+            raise HTTPException(status_code=404, detail="Not found")
         if norm == "api" or norm.startswith("api/") or ".." in norm or norm.startswith("etc/"):
             raise HTTPException(status_code=404, detail="Not found")
 
@@ -726,7 +728,7 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
                 {
                     "service": "fda483-relate",
                     "status": "ok",
-                    "api_docs": "/docs",
+                    "api_docs": "/docs" if _docs_enabled() else None,
                     "spa_built": False,
                 }
             )
