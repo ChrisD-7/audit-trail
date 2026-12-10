@@ -234,6 +234,8 @@ The **Relate** popover in the app has a **Copy MCP config** button that copies t
 
 ### Tests
 
+`tests/test_submission_requirements.py` checks this repository against the hackathon rules (license, required README sections, model and key disclosure, tools disclosure, video and demo links, no secrets in tracked files, file sizes). Set `AUDIT_TRAIL_VIDEO=<file>` to check the video is at most 2 minutes, and `CHECK_GITHUB=1` to check the repo is public and tagged `relate`.
+
 ```bash
 python -m pytest tests/ -q          # unit and live-store tests; needs the demo running for the live ones
 ```
