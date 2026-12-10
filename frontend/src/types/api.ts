@@ -50,7 +50,6 @@ export interface EngineResponse {
   vector_indexes: string[]
   fulltext_indexes: string[]
   query_ms: number
-  http_api_url: string
   mcp_url: string
 }
 

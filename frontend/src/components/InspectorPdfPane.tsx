@@ -11,6 +11,7 @@ import {
   Network,
   X,
 } from 'lucide-react'
+import { safeFdaUrl } from '../lib/utils'
 import { useEscapeKey } from '../hooks/useEscapeKey'
 import { FullscreenToggleButton } from './FullscreenToggleButton'
 import {
@@ -242,14 +243,14 @@ export function InspectorPdfPane({
     (typeof target?.properties?.issuing_office === 'string'
       ? target.properties.issuing_office
       : null)
-  const wlSourceUrl = (
+  const wlSourceUrl = safeFdaUrl(
     warningLetterDetail?.source_url ??
     target?.sourceUrl ??
     (typeof target?.properties?.source_url === 'string'
       ? target.properties.source_url
       : '') ??
     ''
-  ).trim()
+  )
   const wlFullText = (
     warningLetterDetail?.full_text ??
     warningLetterDetail?.text_preview ??
@@ -293,7 +294,7 @@ export function InspectorPdfPane({
     : Boolean(inspectionDetail?.pdf_available ?? target?.pdfAvailable)
   const fdaMediaUrl = isWarningLetter
     ? null
-    : inspectionDetail?.fda_media_url ?? target?.fdaMediaUrl ?? null
+    : safeFdaUrl(inspectionDetail?.fda_media_url ?? target?.fdaMediaUrl ?? null) || null
 
   const fei =
     establishment?.fei_number ||
@@ -666,9 +667,9 @@ export function InspectorPdfPane({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              {recallDetail?.official_ires_url && (
+              {safeFdaUrl(recallDetail?.official_ires_url) && (
                 <a
-                  href={recallDetail.official_ires_url}
+                  href={safeFdaUrl(recallDetail?.official_ires_url)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[var(--line-strong)] bg-[var(--surface-2)] text-[var(--ink)] hover:border-[var(--brand)] text-[11.5px] font-medium"
@@ -677,10 +678,10 @@ export function InspectorPdfPane({
                   <ExternalLink className="size-3" aria-hidden="true" />
                 </a>
               )}
-              {(recallDetail?.press_release_urls ?? []).slice(0, 2).map((u, idx) => (
+              {(recallDetail?.press_release_urls ?? []).filter((x) => safeFdaUrl(x)).slice(0, 2).map((u, idx) => (
                 <a
                   key={u}
-                  href={u}
+                  href={safeFdaUrl(u)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[var(--brand-line)] bg-[var(--brand-soft)] text-[var(--brand)] text-[11.5px] font-medium"
@@ -908,9 +909,9 @@ export function InspectorPdfPane({
                 {esc.marcs_id ? ` · MARCS #${esc.marcs_id}` : ''}
               </span>
             </div>
-            {esc.source_url && (
+            {safeFdaUrl(esc.source_url) && (
               <a
-                href={esc.source_url}
+                href={safeFdaUrl(esc.source_url)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 text-[var(--brand)] underline hover:text-[var(--brand-hover)]"

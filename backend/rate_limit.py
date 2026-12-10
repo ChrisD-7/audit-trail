@@ -89,24 +89,41 @@ def match_preset(question: str) -> Optional[dict[str, str]]:
     return _PRESET_BY_NORM.get(q_norm)
 
 
+_LOOPBACK = ("127.0.0.1", "::1", "localhost", "::ffff:127.0.0.1")
+
+
+def _trusted_proxy_enabled() -> bool:
+    return os.environ.get("TRUSTED_PROXY", "").strip().lower() in ("1", "true", "yes")
+
+
 def extract_client_ip(headers: Mapping[str, str], client_host: Optional[str] = None) -> str:
-    """Extract client IP honoring Cloudflare CF-Connecting-IP and X-Forwarded-For."""
+    """Return the client IP used for rate limiting.
+
+    Default: the direct peer address. ``CF-Connecting-IP`` is honoured only when the direct peer
+    is loopback (cloudflared runs locally). X-Forwarded-For / X-Real-IP are honoured only when the
+    TRUSTED_PROXY env var is truthy AND the direct peer is loopback; they are never trusted otherwise.
+    """
+    peer = (client_host or "127.0.0.1").strip() or "127.0.0.1"
+    if peer not in _LOOPBACK:
+        return peer
     lowered = {k.lower(): v for k, v in headers.items()}
     cf_ip = (lowered.get("cf-connecting-ip") or "").strip()
-    if cf_ip:
+    if cf_ip and len(cf_ip) <= 64:
         return cf_ip
+    if _trusted_proxy_enabled():
+        xff = (lowered.get("x-forwarded-for") or "").strip()
+        if xff:
+            first = xff.split(",")[0].strip()
+            if first and len(first) <= 64:
+                return first
+        x_real = (lowered.get("x-real-ip") or "").strip()
+        if x_real and len(x_real) <= 64:
+            return x_real
+    return peer
 
-    xff = (lowered.get("x-forwarded-for") or "").strip()
-    if xff:
-        first = xff.split(",")[0].strip()
-        if first:
-            return first
 
-    x_real = (lowered.get("x-real-ip") or "").strip()
-    if x_real:
-        return x_real
-
-    return (client_host or "127.0.0.1").strip() or "127.0.0.1"
+def is_loopback_peer(client_host: Optional[str]) -> bool:
+    return (client_host or "").strip() in _LOOPBACK
 
 
 class SlidingWindowRateLimiter:
@@ -119,6 +136,7 @@ class SlidingWindowRateLimiter:
         burst_limit: int = 4,
         burst_window_seconds: int = 60,
         global_daily_limit: int = 300,
+        max_tracked_ips: int = 10000,
     ) -> None:
         self.daily_limit = max(0, int(daily_limit))
         self.window_seconds = max(1, int(window_seconds))
@@ -128,7 +146,22 @@ class SlidingWindowRateLimiter:
         self._hits: dict[str, Deque[float]] = defaultdict(deque)
         self._burst_hits: dict[str, Deque[float]] = defaultdict(deque)
         self._global_hits: Deque[float] = deque()
+        self.max_tracked_ips = max(1, int(max_tracked_ips))
         self._lock = threading.Lock()
+
+    def _evict(self, now: float) -> None:
+        """Drop idle/empty buckets; if still over the cap, drop the stalest ones (lock held)."""
+        for table, win in ((self._hits, self.window_seconds), (self._burst_hits, self.burst_window_seconds)):
+            for ip in list(table):
+                dq = table[ip]
+                self._prune(dq, now, win)
+                if not dq:
+                    del table[ip]
+        if len(self._hits) > self.max_tracked_ips:
+            by_age = sorted(self._hits, key=lambda k: self._hits[k][-1] if self._hits[k] else 0.0)
+            for ip in by_age[: len(self._hits) - self.max_tracked_ips]:
+                self._hits.pop(ip, None)
+                self._burst_hits.pop(ip, None)
 
     @staticmethod
     def _prune(dq: Deque[float], now: float, window: int) -> None:
@@ -139,7 +172,7 @@ class SlidingWindowRateLimiter:
     def remaining(self, client_ip: str, now: Optional[float] = None) -> int:
         ts = time.time() if now is None else now
         with self._lock:
-            dq = self._hits[client_ip]
+            dq = self._hits.get(client_ip) or deque()
             self._prune(dq, ts, self.window_seconds)
             self._prune(self._global_hits, ts, self.window_seconds)
             ip_rem = max(0, self.daily_limit - len(dq))
@@ -152,6 +185,8 @@ class SlidingWindowRateLimiter:
         """Try to consume 1 quota unit across burst, per-IP daily, and global daily windows."""
         ts = time.time() if now is None else now
         with self._lock:
+            if client_ip not in self._hits or len(self._hits) >= self.max_tracked_ips:
+                self._evict(ts)
             dq = self._hits[client_ip]
             burst_dq = self._burst_hits[client_ip]
             self._prune(dq, ts, self.window_seconds)
@@ -162,6 +197,9 @@ class SlidingWindowRateLimiter:
             global_rem = max(0, self.global_daily_limit - len(self._global_hits))
             cur_rem = min(ip_rem, global_rem)
 
+            if not dq and not burst_dq:
+                self._hits.pop(client_ip, None)
+                self._burst_hits.pop(client_ip, None)
             if len(burst_dq) >= self.burst_limit:
                 return (
                     False,
@@ -190,6 +228,8 @@ class SlidingWindowRateLimiter:
                     ),
                 )
 
+            self._hits[client_ip] = dq
+            self._burst_hits[client_ip] = burst_dq
             dq.append(ts)
             burst_dq.append(ts)
             self._global_hits.append(ts)
@@ -220,14 +260,25 @@ class SlidingWindowRateLimiter:
             return min(ip_rem, global_rem)
 
 
+def _default_cache_path() -> Path:
+    """Private cache location: $RELATE_AGENT_CACHE_PATH, else <XDG_CACHE_HOME or ~/.cache>/fda483-relate."""
+    env_path = os.environ.get("RELATE_AGENT_CACHE_PATH", "").strip()
+    if env_path:
+        return Path(env_path).expanduser()
+    base = os.environ.get("XDG_CACHE_HOME", "").strip() or str(Path.home() / ".cache")
+    return Path(base) / "fda483-relate" / "agent_cache.json"
+
+
 class AgentResponseCache:
-    """Bounded in-memory + optional disk-backed response cache keyed by question/model/db."""
+    """Bounded in-memory + optional disk-backed cache for PRESET answers only (key by question/model/db).
+
+    The caller must only store preset answers; free-form answers are never shared across users.
+    The file lives in a 0700 directory with mode 0600 and is written atomically.
+    """
 
     def __init__(self, cache_path: Optional[Path] = None, max_entries: int = 256) -> None:
-        env_path = os.environ.get("RELATE_AGENT_CACHE_PATH")
-        self.cache_path = cache_path or (
-            Path(env_path) if env_path else Path(tempfile.gettempdir()) / "fda483_relate_agent_cache.json"
-        )
+        self._migrate_legacy = cache_path is None and not os.environ.get("RELATE_AGENT_CACHE_PATH", "").strip()
+        self.cache_path = cache_path or _default_cache_path()
         self.max_entries = max_entries
         self._lock = threading.Lock()
         self._entries: dict[str, dict[str, Any]] = {}
@@ -239,24 +290,44 @@ class AgentResponseCache:
 
     def _load_from_disk(self) -> None:
         try:
-            if self.cache_path.is_file():
-                raw = json.loads(self.cache_path.read_text(encoding="utf-8"))
+            src = self.cache_path
+            if self._migrate_legacy and not src.is_file():
+                # One-time migration of preset entries from the old world-readable /tmp file (own uid only).
+                legacy = Path(tempfile.gettempdir()) / "fda483_relate_agent_cache.json"
+                if legacy.is_file() and legacy.stat().st_uid == os.getuid():
+                    src = legacy
+            if src.is_file():
+                raw = json.loads(src.read_text(encoding="utf-8"))
                 if isinstance(raw, dict):
-                    self._entries = {
-                        str(k): v for k, v in list(raw.items())[-self.max_entries :] if isinstance(v, dict)
+                    # Keep only entries whose question is a preset (drops old free-form answers).
+                    kept = {
+                        str(k): v
+                        for k, v in raw.items()
+                        if isinstance(v, dict) and match_preset(str(k).split("::", 3)[-1]) is not None
                     }
+                    self._entries = dict(list(kept.items())[-self.max_entries :])
         except Exception:
             self._entries = {}
 
     def _save_to_disk(self) -> None:
+        tmp: Optional[str] = None
         try:
-            self.cache_path.parent.mkdir(parents=True, exist_ok=True)
-            self.cache_path.write_text(
-                json.dumps(self._entries, ensure_ascii=False),
-                encoding="utf-8",
-            )
+            parent = self.cache_path.parent
+            parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            fd, tmp = tempfile.mkstemp(prefix=".agent_cache.", suffix=".tmp", dir=str(parent))
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(self._entries, ensure_ascii=False))
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, self.cache_path)
+            tmp = None
         except Exception:
             pass
+        finally:
+            if tmp:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
 
     def get(self, key: str) -> Optional[dict[str, Any]]:
         with self._lock:

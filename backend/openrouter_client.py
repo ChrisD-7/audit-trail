@@ -21,6 +21,8 @@ from backend.graph_builder import (
 )
 from backend.relate_client import (
     ReadOnlyCypherError,
+    agent_row_cap,
+    agent_timeout_s,
     RelateClient,
     RelateQueryError,
     sanitize_fulltext_query,
@@ -1014,9 +1016,19 @@ class OpenRouterClient:
         citations: dict[tuple[str, str, str], dict[str, Any]],
     ) -> dict[str, Any]:
         try:
-            res = await relate.query(cypher, parameters or {}, readonly=True)
+            cap = agent_row_cap()
+            res = await relate.query(
+                cypher,
+                parameters or {},
+                readonly=True,
+                max_rows=cap + 1,
+                timeout_s=agent_timeout_s(),
+            )
         except (ReadOnlyCypherError, RelateQueryError) as exc:
             return {"error": str(exc)}
+        truncated = len(res.rows) > cap
+        if truncated:
+            res.rows[:] = res.rows[:cap]
         executed_queries.append(
             {
                 "tool": "run_readonly_cypher",
@@ -1026,7 +1038,10 @@ class OpenRouterClient:
             }
         )
         _extract_citations_from_rows(res.rows, evidence, citations)
-        return {"rows": _compact_rows_for_llm(res.rows, max_rows=25), "row_count": len(res.rows)}
+        out: dict[str, Any] = {"rows": _compact_rows_for_llm(res.rows, max_rows=25), "row_count": len(res.rows)}
+        if truncated:
+            out["truncated"] = f"Result capped at {cap} rows; add filters or aggregate for complete numbers."
+        return out
 
     async def _synthesize_prose_answer(
         self,

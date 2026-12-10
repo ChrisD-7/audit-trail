@@ -9,27 +9,37 @@ RUN npm run build
 
 FROM python:3.11-slim AS runtime
 
+ARG RELATE_VERSION=1.0.1
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    PATH="/root/.local/bin:${PATH}"
+    PATH="/srv/appuser/.local/bin:${PATH}" \
+    XDG_CACHE_HOME=/srv/appuser/.cache
 
+# openssh-client is required: the relate installer verifies its signed release manifest with ssh-keygen.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl ca-certificates openssh-client \
     && rm -rf /var/lib/apt/lists/* \
-    && curl -sSfL https://relatedb.ai/install.sh | bash \
-    && relate --version
+    && useradd --create-home --home-dir /srv/appuser --uid 10001 --shell /usr/sbin/nologin app
 
 WORKDIR /app
 
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY backend/ ./backend/
-COPY data/ ./data/
-COPY scripts/ ./scripts/
-COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
+COPY --chown=app:app backend/ ./backend/
+COPY --chown=app:app data/ ./data/
+COPY --chown=app:app scripts/ ./scripts/
+COPY --from=frontend-builder --chown=app:app /app/frontend/dist ./frontend/dist
 
 RUN chmod +x ./scripts/*.sh
+
+USER app
+
+# The installer verifies an ed25519-signed SHA256SUMS manifest with a pinned key. It installs the
+# latest release and has no version flag, so fail the build if the result is not the pinned version.
+RUN curl -sSfL https://relatedb.ai/install.sh | bash \
+    && relate --version | tee /tmp/relate.ver \
+    && grep -q "${RELATE_VERSION}" /tmp/relate.ver && rm /tmp/relate.ver
 
 ENV HOST=0.0.0.0 \
     PORT=8484 \

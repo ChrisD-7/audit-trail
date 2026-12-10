@@ -653,6 +653,9 @@ async def hydrate_agent_graph(
       WHERE rc.id IN $recall_ids OR rc.fei IN $feis
       OPTIONAL MATCH (e:Establishment)-[:HAD_RECALL]->(rc)
       OPTIONAL MATCH (i:Inspection)-[rel:RELATED_RECALL]->(rc)
+      WITH rc, e, i, rel
+      ORDER BY rc.id ASC, CASE WHEN rel.days_from_483 IS NULL THEN 1 ELSE 0 END ASC,
+               rel.days_from_483 ASC, i.id ASC, e.id ASC
       WITH rc, collect(DISTINCT e)[0] AS e,
            collect(DISTINCT CASE WHEN i IS NOT NULL THEN {id: i.id, days: rel.days_from_483} END)[0] AS ri
       ORDER BY CASE WHEN rc.id IN $recall_ids THEN 0 ELSE 1 END ASC,

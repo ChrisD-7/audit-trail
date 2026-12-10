@@ -34,6 +34,7 @@ from backend.rate_limit import (
     AgentResponseCache,
     SlidingWindowRateLimiter,
     extract_client_ip,
+    is_loopback_peer,
     match_preset,
 )
 from backend.relate_client import RelateClient, RelateQueryError
@@ -83,6 +84,32 @@ class AgentQueryRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=600)
     model: Optional[str] = None
     history: list[ChatHistoryItem] = Field(default_factory=list)
+
+
+CSP_POLICY = "; ".join(
+    [
+        "default-src 'self'",
+        "script-src 'self' 'unsafe-inline'",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' data: https://fonts.gstatic.com",
+        "img-src 'self' data: blob: https:",
+        "connect-src 'self'",
+        "frame-src 'self' blob: https://www.fda.gov https://*.fda.gov",
+        "worker-src 'self' blob:",
+        "object-src 'self'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'self'",
+    ]
+)
+
+
+def _host_is_loopback(host: str) -> bool:
+    return (host or "").strip() in ("127.0.0.1", "::1", "localhost")
+
+
+def _docs_enabled() -> bool:
+    return os.environ.get("ENABLE_API_DOCS", "").strip().lower() in ("1", "true", "yes")
 
 
 def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
@@ -140,7 +167,19 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
         description="Multi-Hop Regulatory Intelligence & Page-Level Evidence backed by RelateDB",
         version="1.0.0",
         lifespan=lifespan,
+        docs_url="/docs" if _docs_enabled() else None,
+        redoc_url="/redoc" if _docs_enabled() else None,
+        openapi_url="/openapi.json" if _docs_enabled() else None,
     )
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        response = await call_next(request)
+        h = response.headers
+        h.setdefault("Content-Security-Policy", CSP_POLICY)
+        h.setdefault("X-Content-Type-Options", "nosniff")
+        h.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        return response
 
     app.add_middleware(
         CORSMiddleware,
@@ -173,7 +212,6 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
             "counts": counts,
             "embedding_model": cfg.embedding_model,
             "embedding_dims": cfg.embedding_dims,
-            "mcp_url": cfg.relate_mcp_url,
             "sample_pdf_count": evidence.pdf_count,
             # True when an OpenRouter key is loaded (live chat + semantic search); never exposes the key.
             "live_ai_enabled": bool(cfg.openrouter_api_key),
@@ -221,6 +259,7 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
                 store_size = round(os.stat(cfg.relate_store_path).st_size / (1024 * 1024), 2)
             except OSError:
                 store_size = None
+        public_mcp_url = os.environ.get("PUBLIC_MCP_URL", "").strip() or "/mcp"
         payload = {
             "engine": "Relate",
             "relate_version": cfg.relate_version,
@@ -243,8 +282,7 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
             "vector_indexes": [i["name"] for i in indexes if i["type"].upper() == "VECTOR"],
             "fulltext_indexes": [i["name"] for i in indexes if i["type"].upper() == "FULLTEXT"],
             "query_ms": query_ms,
-            "http_api_url": cfg.relate_http_url,
-            "mcp_url": cfg.relate_mcp_url,
+            "mcp_url": public_mcp_url,
         }
         request.app.state.engine_cache = (now, payload)
         return payload
@@ -449,10 +487,8 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
         except (GuardrailViolationError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        client_ip = extract_client_ip(
-            request.headers,
-            request.client.host if request.client else None,
-        )
+        peer_host = request.client.host if request.client else None
+        client_ip = extract_client_ip(request.headers, peer_host)
         db_fp = await _db_fingerprint(request)
 
         async def _replay_cached(
@@ -507,12 +543,8 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
                 result["daily_limit"] = cfg.daily_agent_limit
                 return result
 
-            cache_key = cache.make_key(question, model, db_fp)
-            cached_payload = cache.get(cache_key)
-            if cached_payload is not None:
-                return await _replay_cached(cached_payload, limiter.remaining(client_ip), cache_key)
-        else:
-            cache_key = ""
+        # Free-form answers are never cached or shared across users.
+        cache_key = ""
 
         # 2. Live non-cached (or multi-turn follow-up) queries require API key and daily quota.
         if not cfg.has_openrouter_key:
@@ -524,7 +556,12 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
                 ),
             )
 
-        is_local_bypass = cfg.dev_unlimited_local and client_ip in ("127.0.0.1", "::1", "localhost")
+        is_local_bypass = (
+            cfg.dev_unlimited_local
+            and _host_is_loopback(os.environ.get("HOST", "127.0.0.1"))
+            and is_loopback_peer(peer_host)
+            and not any(h in request.headers for h in ("cf-connecting-ip", "x-forwarded-for", "x-real-ip"))
+        )
         if is_local_bypass:
             allowed, rem, deny_reason = True, cfg.daily_agent_limit, ""
         else:

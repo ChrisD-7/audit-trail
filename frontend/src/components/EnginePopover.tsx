@@ -17,7 +17,16 @@ function groupFor(index: EngineIndex): string {
   return t === 'VECTOR' || t === 'FULLTEXT' ? t : 'RANGE'
 }
 
-function mcpConfigJson(mcpUrl: string): string {
+function absoluteUrl(url: string): string {
+  try {
+    return new URL(url, window.location.origin).toString()
+  } catch {
+    return url
+  }
+}
+
+function mcpConfigJson(rawUrl: string): string {
+  const mcpUrl = absoluteUrl(rawUrl)
   return JSON.stringify(
     { mcpServers: { 'audit-trail-fda483': { type: 'http', url: mcpUrl } } },
     null,
@@ -241,7 +250,7 @@ export function EnginePopover() {
                   aria-live="polite"
                   className="text-[10px] font-mono text-[var(--ink-muted)] break-all"
                 >
-                  MCP {data.mcp_url} · HTTP API {data.http_api_url}
+                  MCP {absoluteUrl(data.mcp_url)}
                 </div>
               </div>
 

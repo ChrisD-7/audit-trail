@@ -11,7 +11,15 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Optional
 
-from backend.relate_client import RelateQueryError, RelateQueryResult, validate_readonly_cypher
+from backend.relate_client import (
+    RelateQueryError,
+    RelateQueryResult,
+    ensure_limit,
+    validate_readonly_cypher,
+)
+
+# Abandoned (timed-out, still running) worker threads we tolerate before refusing agent queries.
+MAX_ABANDONED_THREADS = 4
 
 try:  # optional dependency: only needed when RELATE_MODE=embedded
     import relate as _relate
@@ -77,6 +85,7 @@ class EmbeddedRelateClient:
                 workers = 1
         self._workers = max(1, workers)
         self._local = threading.local()
+        self._abandoned: list[Any] = []
         self._pool = ThreadPoolExecutor(max_workers=self._workers, thread_name_prefix="relate-embedded")
 
     def _conn(self) -> Any:
@@ -93,11 +102,24 @@ class EmbeddedRelateClient:
             self._local.conn = conn
         return conn
 
-    def _run(self, stmt: str, parameters: Optional[dict[str, Any]]) -> list[dict[str, Any]]:
+    def _run(
+        self,
+        stmt: str,
+        parameters: Optional[dict[str, Any]],
+        max_rows: Optional[int] = None,
+        stop: Optional[threading.Event] = None,
+    ) -> list[dict[str, Any]]:
         conn = self._conn()
         try:
             cur = conn.execute(stmt, parameters or {})
-            return [{k: _convert(v) for k, v in rec.items()} for rec in cur]
+            out: list[dict[str, Any]] = []
+            for rec in cur:
+                if stop is not None and stop.is_set():
+                    break
+                out.append({k: _convert(v) for k, v in rec.items()})
+                if max_rows and len(out) >= max_rows:
+                    break  # stop materialising beyond the cap
+            return out
         except _relate.Error as exc:
             code = getattr(exc, "neo4j_code", None) or "RELATE_QUERY_ERROR"
             internal = getattr(exc, "stage", None) == "internal" or isinstance(exc, _relate.InternalError)
@@ -109,15 +131,57 @@ class EmbeddedRelateClient:
         parameters: Optional[dict[str, Any]] = None,
         *,
         readonly: bool = True,
+        max_rows: Optional[int] = None,
+        timeout_s: Optional[float] = None,
     ) -> RelateQueryResult:
+        """Run a query. ``max_rows``/``timeout_s`` are set for agent-authored Cypher.
+
+        Limit: an embedded query is a native call that cannot be interrupted. On timeout the caller
+        gets an error at once and the worker pool is replaced (fresh threads and connections) so other
+        requests are not pinned, but the abandoned thread runs until the engine finishes it (it stops
+        collecting rows as soon as it can). After MAX_ABANDONED_THREADS such threads agent queries are
+        refused until they finish.
+        """
         stmt = validate_readonly_cypher(statement) if readonly else statement.strip()
+        if max_rows:
+            stmt = ensure_limit(stmt, max_rows)
         t0 = time.perf_counter()
-        rows = await asyncio.get_running_loop().run_in_executor(self._pool, self._run, stmt, parameters)
+        loop = asyncio.get_running_loop()
+        if timeout_s is None and not max_rows:
+            rows = await loop.run_in_executor(self._pool, self._run, stmt, parameters)
+        else:
+            self._abandoned = [f for f in self._abandoned if not f.done()]
+            if len(self._abandoned) >= MAX_ABANDONED_THREADS:
+                raise RelateQueryError(
+                    "Too many earlier queries are still running; try again shortly or use a simpler query.",
+                    code="RELATE_BUSY",
+                    status_code=503,
+                )
+            stop = threading.Event()
+            fut = loop.run_in_executor(self._pool, self._run, stmt, parameters, max_rows, stop)
+            try:
+                rows = await asyncio.wait_for(asyncio.shield(fut), timeout=timeout_s)
+            except asyncio.TimeoutError:
+                stop.set()
+                self._abandoned.append(fut)
+                self._replace_pool()
+                raise RelateQueryError(
+                    f"Query exceeded the {timeout_s:g}s time limit and was abandoned; "
+                    "add filters or a LIMIT and retry.",
+                    code="RELATE_QUERY_TIMEOUT",
+                    status_code=504,
+                ) from None
         return RelateQueryResult(
             rows=rows,
             elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 2),
             executed_cypher=stmt,
         )
+
+    def _replace_pool(self) -> None:
+        """Swap in a fresh worker pool so a stuck native call cannot pin every worker."""
+        old = self._pool
+        self._pool = ThreadPoolExecutor(max_workers=self._workers, thread_name_prefix="relate-embedded")
+        old.shutdown(wait=False)
 
     def _warm_own(self, barrier: threading.Barrier) -> None:
         try:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import time
 from dataclasses import dataclass
@@ -121,6 +122,39 @@ def validate_readonly_cypher(cypher: str) -> str:
     return cypher.strip()
 
 
+def _env_int(name: str, default: int, minimum: int = 1) -> int:
+    try:
+        return max(minimum, int((os.environ.get(name) or "").strip() or default))
+    except ValueError:
+        return default
+
+
+def agent_row_cap() -> int:
+    """Max rows an agent-authored query may materialise (env AGENT_QUERY_MAX_ROWS, default 500)."""
+    return _env_int("AGENT_QUERY_MAX_ROWS", 500)
+
+
+def agent_timeout_s() -> float:
+    """Wall-clock budget per agent query in seconds (env AGENT_QUERY_TIMEOUT_S, default 8)."""
+    return float(_env_int("AGENT_QUERY_TIMEOUT_S", 8))
+
+
+_LIMIT_RE = re.compile(r"\bLIMIT\b", re.IGNORECASE)
+_RETURN_RE = re.compile(r"\bRETURN\b", re.IGNORECASE)
+
+
+def ensure_limit(cypher: str, cap: Optional[int] = None) -> str:
+    """Append ``LIMIT cap`` to a RETURN query that has no LIMIT."""
+    cap = cap or agent_row_cap()
+    body = cypher.strip()
+    stripped = _strip_literals_and_comments(body)
+    if not _RETURN_RE.search(stripped) or _LIMIT_RE.search(stripped):
+        return body
+    if body.rstrip().endswith(";"):
+        body = body.rstrip()[:-1].rstrip()
+    return f"{body}\nLIMIT {cap}"
+
+
 def sanitize_fulltext_query(raw: str) -> str:
     """Sanitize user query text into safe fulltext search terms."""
     cleaned = _FULLTEXT_UNSAFE_RE.sub(" ", raw or "")
@@ -166,16 +200,32 @@ class RelateClient:
         parameters: Optional[dict[str, Any]] = None,
         *,
         readonly: bool = True,
+        max_rows: Optional[int] = None,
+        timeout_s: Optional[float] = None,
     ) -> RelateQueryResult:
-        """Execute a Cypher statement against RelateDB HTTP Query API v2."""
+        """Execute a Cypher statement against RelateDB HTTP Query API v2.
+
+        ``max_rows`` / ``timeout_s`` (agent queries): a LIMIT is appended when missing, results are
+        truncated to ``max_rows`` and the HTTP request times out after ``timeout_s``.
+        """
         stmt = validate_readonly_cypher(statement) if readonly else statement.strip()
+        if max_rows:
+            stmt = ensure_limit(stmt, max_rows)
         payload: dict[str, Any] = {"statement": stmt}
         if parameters:
             payload["parameters"] = parameters
 
         t0 = time.perf_counter()
         try:
-            resp = await self._client.post(self.query_url, json=payload)
+            resp = await self._client.post(
+                self.query_url, json=payload, **({"timeout": timeout_s} if timeout_s else {})
+            )
+        except httpx.TimeoutException as exc:
+            raise RelateQueryError(
+                f"Query exceeded the {timeout_s or 'configured'}s time limit; add filters or a LIMIT and retry.",
+                code="RELATE_QUERY_TIMEOUT",
+                status_code=504,
+            ) from exc
         except httpx.RequestError as exc:
             raise RelateQueryError(
                 f"Failed to connect to RelateDB at {self.query_url}: {exc}",
@@ -203,6 +253,8 @@ class RelateClient:
         data = body.get("data") or {}
         fields = data.get("fields") or []
         values = data.get("values") or []
+        if max_rows:
+            values = values[:max_rows]
         rows = [dict(zip(fields, row)) for row in values]
 
         timings = body.get("timings") or {}

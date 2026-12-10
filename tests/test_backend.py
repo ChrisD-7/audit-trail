@@ -164,7 +164,7 @@ def test_helpers_cfr_reconciliation_and_ip_rate_limit():
         "127.0.0.1",
     )
     assert ip == "198.51.100.4"
-    assert extract_client_ip({"X-Forwarded-For": "203.0.113.9, 10.0.0.2"}, "127.0.0.1") == "203.0.113.9"
+    assert extract_client_ip({"X-Forwarded-For": "203.0.113.9, 10.0.0.2"}, "127.0.0.1") == "127.0.0.1"
 
     limiter = SlidingWindowRateLimiter(daily_limit=2, window_seconds=86400)
     ok1, rem1 = limiter.consume("1.2.3.4", now=1000.0)
@@ -360,7 +360,7 @@ async def test_engine_endpoint_mocked_basename_only_and_cached(tmp_path: Path):
             assert e["labels"][0] == {"label": "Observation", "count": 20}
             assert e["indexes_total"] == 3 and e["indexes_online"] == 2
             assert e["vector_indexes"] == ["doc_emb"] and e["fulltext_indexes"] == ["obs_text"]
-            assert e["mcp_url"] == "http://127.0.0.1:8006"
+            assert e["mcp_url"] == "/mcp" and "http_api_url" not in e
             assert str(tmp_path) not in r.text
             n_calls = len(calls)
             r2 = await client.get("/api/engine")
@@ -455,12 +455,9 @@ async def test_rate_limiter_endpoint_and_missing_key_graceful(tmp_path: Path):
             q1 = await client.post("/api/agent/query", json={"question": "Unique question 1"}, headers=headers)
             assert q1.status_code == 200 and q1.json()["remaining_quota"] == 1
 
-            # Repeating q1 hits cache without burning quota
+            # Free-form answers are not cached: repeating q1 burns another unit of quota
             q1_again = await client.post("/api/agent/query", json={"question": "Unique question 1"}, headers=headers)
-            assert q1_again.status_code == 200 and q1_again.json()["cached"] is True and q1_again.json()["remaining_quota"] == 1
-
-            q2 = await client.post("/api/agent/query", json={"question": "Unique question 2"}, headers=headers)
-            assert q2.status_code == 200 and q2.json()["remaining_quota"] == 0
+            assert q1_again.status_code == 200 and not q1_again.json().get("cached") and q1_again.json()["remaining_quota"] == 0
 
             q3 = await client.post("/api/agent/query", json={"question": "Unique question 3"}, headers=headers)
             assert q3.status_code == 429
@@ -2378,7 +2375,7 @@ async def test_cached_empty_graph_is_recomputed_and_recached(tmp_path: Path):
     seen: list[str] = []
     cfg = dataclasses.replace(_live_settings(), openrouter_api_key="", pdf_dir=tmp_path)
     app = create_app(cfg)
-    question = "How many warning letters turn into requals"
+    question = PRESET_QUESTIONS[0]["question"]
     async with app.router.lifespan_context(app):
         app.state.relate = RelateClient(
             "http://relate.local",
