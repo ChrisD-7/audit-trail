@@ -8,7 +8,9 @@ Ask how an FDA inspection finding became a Warning Letter and a Recall, see FDA'
 
 Built on Relate (single-file graph store) · app code licensed under AGPL-3.0
 
-**Video walkthrough (4:45):** [![Audit Trail full walkthrough](https://img.youtube.com/vi/1IvekhWfdt0/maxresdefault.jpg)](https://youtu.be/1IvekhWfdt0)
+**2-minute demo (1:41):** [Watch / download 2-minute demo (`docs/audit_trail_demo_2min.mp4`)](docs/audit_trail_demo_2min.mp4)
+
+**Deep-dive video walkthrough (4:45, YouTube):** [![Audit Trail deep-dive walkthrough](https://img.youtube.com/vi/1IvekhWfdt0/maxresdefault.jpg)](https://youtu.be/1IvekhWfdt0)
 
 **Live demo (full dataset):** https://renew-handling-whole-hammer.trycloudflare.com. It runs the full public store (2,860 Form 483s, 16,453 observations, 4,347 Warning Letters, 7,906 recalls). The repo bundles a smaller 280-inspection file, so local counts are lower. The link is a temporary Cloudflare tunnel: if it does not load, run the app locally (see below).
 
