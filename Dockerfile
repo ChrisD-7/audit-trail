@@ -9,7 +9,7 @@ RUN npm run build
 
 FROM python:3.11-slim AS runtime
 
-ARG RELATE_VERSION=1.0.1
+ARG RELATE_MAJOR=1
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PATH="/srv/appuser/.local/bin:${PATH}" \
@@ -35,11 +35,11 @@ RUN chmod +x ./scripts/*.sh
 
 USER app
 
-# The installer verifies an ed25519-signed SHA256SUMS manifest with a pinned key. It installs the
-# latest release and has no version flag, so fail the build if the result is not the pinned version.
+# The installer verifies an ed25519-signed SHA256SUMS manifest with a pinned key and fetches the
+# latest release. Verify a compatible v1.x CLI was installed.
 RUN curl -sSfL https://relatedb.ai/install.sh | bash \
     && relate --version | tee /tmp/relate.ver \
-    && grep -q "${RELATE_VERSION}" /tmp/relate.ver && rm /tmp/relate.ver
+    && grep -qE "Relate v${RELATE_MAJOR}\." /tmp/relate.ver && rm /tmp/relate.ver
 
 ENV HOST=0.0.0.0 \
     PORT=8484 \

@@ -148,7 +148,7 @@ curl -s --noproxy '*' -X POST $B/api/agent/query -H 'Content-Type: application/j
   -d '{"question":"Which FDA-verified establishments escalated fastest from Form 483 to a Warning Letter, and what were their Observation #1 findings and exact PDF pages?"}' | head -c 400
 ```
 
-The other five presets are in `frontend/src/lib/presets.ts`. A question that is not a preset returns `503` without a key; that is expected.
+The other six presets are in `frontend/src/lib/presets.ts`. A question that is not a preset returns `503` without a key; that is expected.
 
 Sixth preset, key-free (OAI inspections that escalated to a Warning Letter and a Recall, with official CFR citations). Expect `"cached":true`, a non-empty `answer` and `graph`:
 
@@ -193,7 +193,7 @@ Tests (live tests read `RELATE_HTTP_URL`; point it at your Relate HTTP port). Ex
 RELATE_HTTP_URL=http://127.0.0.1:7481 python -m pytest tests/ -q
 ```
 
-Optional browser E2E (24 checks; downloads Chromium, about 150 MB; skip if offline):
+Optional browser E2E (29 checks; downloads Chromium, about 150 MB; skip if offline):
 
 ```bash
 python -m pip install playwright && python -m playwright install chromium
@@ -229,4 +229,4 @@ To see the UI, open `http://127.0.0.1:8484` (starter prompts, Search, graph canv
 
 ## 7. Report
 
-Summarize: versions (`relate --version`, Python, Node), health and engine results (including the README comparison), each check above as pass or fail, pytest result, E2E result (x/24) if run, and anything that failed with the log line. Then stop the demo.
+Summarize: versions (`relate --version`, Python, Node), health and engine results (including the README comparison), each check above as pass or fail, pytest result, E2E result (x/29) if run, and anything that failed with the log line. Then stop the demo.

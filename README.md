@@ -153,7 +153,7 @@ relate query --database data/fda483_demo.rl --read-only \
 
 ### Prerequisites
 
-- **Relate CLI:** `curl -sSfL https://relatedb.ai/install.sh | bash` (installs to `~/.local/bin`; add it to your `PATH`, then check with `relate --version`). Developed against v1.0.1; the installer fetches the latest release, and v1.5.0 also works (tested in the Docker image).
+- **Relate CLI:** `curl -sSfL https://relatedb.ai/install.sh | bash` (installs to `~/.local/bin`; add it to your `PATH`, then check with `relate --version`). Developed against v1.0.1; the installer fetches the latest signed v1.x release (v1.5+ works locally and in Docker).
 - **Python 3.11+** (tested on 3.11 and 3.14). A venv is recommended: `python3 -m venv .venv && . .venv/bin/activate && python -m pip install -r requirements.txt`. Activate it before running the script. `start_demo.sh` uses `$PYTHON_BIN` if set, otherwise `python3` on your `PATH`; set `PYTHON_BIN=/path/to/python` to override.
 - **Node 20+ and npm**, used once to build the frontend (`start_demo.sh` does it automatically if `frontend/dist` is missing). The first start runs `npm ci` and a build (roughly 10–60 s depending on network); later starts take seconds. Docker needs no local Node.
 
@@ -244,7 +244,7 @@ python -m pytest tests/ -q          # unit and live-store tests; needs the demo 
 
 The live tests read `RELATE_HTTP_URL` (default `http://127.0.0.1:7481`, the demo's default Relate HTTP port); set it if you changed `RELATE_HTTP_PORT`, for example `RELATE_HTTP_URL=http://127.0.0.1:7500 python -m pytest tests/ -q`.
 
-Browser E2E audit (28 checks; needs `python -m pip install playwright && python -m playwright install chromium`, which downloads a browser, ~150 MB):
+Browser E2E audit (29 checks; needs `python -m pip install playwright && python -m playwright install chromium`, which downloads a browser, ~150 MB):
 
 ```bash
 AUDIT_TRAIL_URL=http://127.0.0.1:8484/ python tests/e2e_ui_audit.py
@@ -276,12 +276,12 @@ The bundled store is a curated subset of public FDA records; the full dataset an
 - **AI tools used to build it:**
   - Claude Code (Anthropic) and Google Antigravity: AI coding tools used to write and edit the code.
   - Google Gemini: OCR and text extraction of the FDA Form 483 PDFs in the earlier private data pipeline (the source of the `observation_text_gemini` field). The pipeline is not part of this repository.
-  - Gemini TTS (Google): narration of the demo video.
+  - Gemini TTS (Google): narration of the deep-dive walkthrough video.
 - **AI models at runtime (via OpenRouter, key supplied by the user):**
   - Chat agent: `deepseek/deepseek-v4.1-flash-1017:floor`, locked; requests to use another model are rejected.
   - Embeddings: `qwen/qwen3-embedding-8b`, 2048-d.
   - Guardrails: prompt-injection pre-filter, 600-character prompt cap, FDA-domain scope lock, read-only Cypher validator (writes are rejected before they reach Relate), and the rate limits above. Chat history lives in the browser tab only; nothing is stored server-side.
-- **Third-party software:** Relate (Apache-2.0). Python: FastAPI, Uvicorn, httpx, Pydantic, python-dotenv, pytest, ReportLab; Playwright for the optional E2E script. Frontend: React, react-markdown, remark-gfm, Motion, lucide-react, Tailwind CSS, Vite, TypeScript, clsx, tailwind-merge, border-beam, thinking-orbs. See the package manifests (`requirements.txt`, `frontend/package.json`) for versions and licenses.
+- **Third-party software:** Relate (Apache-2.0). Python: FastAPI, Uvicorn, httpx, Pydantic, python-dotenv, pytest, ReportLab, relate-db; Playwright for the optional E2E script. Frontend: React, react-markdown, remark-gfm, Motion, elkjs, lucide-react, Tailwind CSS, Vite, TypeScript, clsx, tailwind-merge, border-beam, thinking-orbs. See the package manifests (`requirements.txt`, `frontend/package.json`) for versions and licenses.
 - **Data:** public U.S. FDA records only; no private data. Inspection classification (OAI, VAI, NAI) and official citations come from public FDA Data Dashboard exports (Inspections, Inspections Citations) and the FDA citation library FY2006–FY2025, matched to our observations by FEI and inspection date, and by wording with a match score.
 - **Trademarks:** Not affiliated with or endorsed by Neo4j. Relate is a trademark of Neo4j, Inc.
 - **License:** [GNU AGPL v3.0](LICENSE) (AGPL-3.0-only).
