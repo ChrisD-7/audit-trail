@@ -12,7 +12,7 @@ Record your own screen and voice. Public video, no login. The video must show th
 | 1:02-1:20 | Click the Observation #4 node (or the `[... Obs #4 · p.4]` citation chip). Inspector opens the Form 483 PDF at page 4. Click "Download PDF". | "Every claim cites its source. Click an observation and the Inspector opens the exact page of the original Form 483. One click downloads the PDF." | 25 |
 | 1:20-1:23 | Pan to the top of the Inspector: red `OAI` badge next to the FDA Verified badge, and the chip `21 CFR 820.100(a) · Cite 3130` under Official Citation. | "FDA classified this inspection OAI, and the chip shows FDA's official citation." | 12 |
 | 1:23-1:40 | Click the top-right "Relate" button: nodes, relationships, indexes 25/25 online, last query ms, access badge "embedded · in-process". Click "Copy MCP config". Cut to terminal: run the MCP command from "Fallbacks" (or Claude Code with the server added) returning Magellan, 116 days, 6 recalls. | "The Relate button shows the live engine: nodes, relationships, twenty-five of twenty-five indexes online and query time in milliseconds. Copy the MCP config, and an agent such as Claude Code queries the same file over MCP." | 36 |
-| 1:40-1:48 | Full-screen title card or README top with repo URL: `github.com/ChrisD-7/audit-trail`. | "Audit Trail, for regulatory teams, auditors and investors. A single-file Relate store, MIT licensed, on GitHub." | 15 |
+| 1:40-1:48 | Full-screen title card or README top with repo URL: `github.com/ChrisD-7/audit-trail`. | "Audit Trail, for regulatory teams, auditors and investors. A single-file Relate store, AGPL licensed, on GitHub." | 15 |
 
 Total spoken: about 209 words, about 1:24 at 150 wpm. The rest of the 1:48 is silent screen time (typing, the live agent wait of about 12 s, clicks), so speak at a relaxed pace and let the steps stream. If it runs over 1:55, trim the terminal segment, not the chat.
 
@@ -57,7 +57,7 @@ curl -s -X POST http://127.0.0.1:8006 -H 'Content-Type: application/json' -H 'Ac
 - Description template:
   ```
   Audit Trail links FDA Form 483s, Warning Letters and Recalls in a single-file Relate graph, with a live multi-hop agent, page-level PDF citations, and an MCP server over the same store.
-  Repo (MIT): https://github.com/ChrisD-7/audit-trail
+  Repo (AGPL-3.0): https://github.com/ChrisD-7/audit-trail
   Built for the Relate by Neo4j hackathon. Public FDA records only.
   ```
 - After uploading, add the video link to the README and the Devpost submission.

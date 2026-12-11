@@ -6,7 +6,7 @@ Ask how an FDA inspection finding became a Warning Letter and a Recall, see FDA'
 
 ![Audit Trail: chat answer with the RelateGraph canvas](docs/screenshots/01-chat-graph.png)
 
-Built on Relate (single-file graph store) · app code MIT-licensed
+Built on Relate (single-file graph store) · app code licensed under AGPL-3.0
 
 **Video walkthrough (4:45):** [![Audit Trail full walkthrough](https://img.youtube.com/vi/1IvekhWfdt0/maxresdefault.jpg)](https://youtu.be/1IvekhWfdt0)
 
@@ -282,6 +282,6 @@ The bundled store is a curated subset of public FDA records; the full dataset an
 - **Third-party software:** Relate (Apache-2.0). Python: FastAPI, Uvicorn, httpx, Pydantic, python-dotenv, pytest, ReportLab; Playwright for the optional E2E script. Frontend: React, react-markdown, remark-gfm, Motion, lucide-react, Tailwind CSS, Vite, TypeScript, clsx, tailwind-merge, border-beam, thinking-orbs. See the package manifests (`requirements.txt`, `frontend/package.json`) for versions and licenses.
 - **Data:** public U.S. FDA records only; no private data. Inspection classification (OAI, VAI, NAI) and official citations come from public FDA Data Dashboard exports (Inspections, Inspections Citations) and the FDA citation library FY2006–FY2025, matched to our observations by FEI and inspection date, and by wording with a match score.
 - **Trademarks:** Not affiliated with or endorsed by Neo4j. Relate is a trademark of Neo4j, Inc.
-- **License:** [MIT](LICENSE).
+- **License:** [GNU AGPL v3.0](LICENSE) (AGPL-3.0-only).
 
 This repository is tagged `relate` and `relate-neo4j-hackathon`.

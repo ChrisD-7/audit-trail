@@ -37,9 +37,10 @@ def _tracked_files():
     return [ROOT / p for p in out.stdout.splitlines()]
 
 
-def test_license_is_mit():
+def test_license_is_agpl_v3():
     text = (ROOT / "LICENSE").read_text(encoding="utf-8")
-    assert text.startswith("MIT License")
+    assert "GNU AFFERO GENERAL PUBLIC LICENSE" in text.splitlines()[0]
+    assert "Version 3, 19 November 2007" in text
 
 
 @pytest.mark.parametrize(
