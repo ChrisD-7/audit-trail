@@ -14,7 +14,7 @@ Built on Relate (single-file graph store) · app code licensed under AGPL-3.0
 
 **Deep-dive walkthrough (4:45):** [Watch full walkthrough on YouTube](https://youtu.be/1IvekhWfdt0)
 
-**Live demo (full dataset):** https://renew-handling-whole-hammer.trycloudflare.com. It runs the full public store (2,860 Form 483s, 16,453 observations, 4,347 Warning Letters, 7,906 recalls). The repo bundles a smaller 280-inspection file, so local counts are lower. The link is a temporary Cloudflare tunnel: if it does not load, run the app locally (see below).
+**Live demo (full dataset):** https://algorithm-meaningful-lawyer-bras.trycloudflare.com (link updated 2026-12-13). The host computer restarted on 2026-12-12, and the temporary tunnel got a new address. Only this link changed. The code and data are the same as in the 2026-12-11 submission. It runs the full public store (2,860 Form 483s, 16,453 observations, 4,347 Warning Letters, 7,906 recalls). The repo bundles a smaller 280-inspection file, so local counts are lower. The link is a temporary Cloudflare tunnel: if it does not load, run the app locally (see below).
 
 **Fastest way to try it:** ask your coding agent to run `npx skills add https://github.com/ChrisD-7/audit-trail --skill audit-trail`, then say "set up and open Audit Trail". The agent asks whether you want live AI chat (and, if so, helps you add your OpenRouter key safely), then installs, starts and opens the app at http://127.0.0.1:8484. Everything except live chat works without a key. Manual steps are in [Setup and run](#setup-and-run).
 
